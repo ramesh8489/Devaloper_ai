@@ -263,6 +263,8 @@ def build_user_model_router(
     preferred_provider_id: str | None = None,
     preferred_model_id: str | None = None,
     project=None,
+    explicit_mode: AIExecutionMode | str | None = None,
+    cloud_consent: bool = False,
 ) -> tuple[ModelRouter, list[RouteCandidate], AIExecutionMode]:
     """Build ModelRouter and RouteCandidates for user's configured providers."""
     ensure_default_ollama_provider(user)
@@ -274,17 +276,31 @@ def build_user_model_router(
     router = ModelRouter(usage_recorder=_recorder)
     candidates: list[RouteCandidate] = []
 
-    # Read user execution mode preference from UserProfile
-    profile = getattr(user, "profile", None)
-    mode_str = getattr(profile, "ai_execution_mode", "local_only")
-    try:
-        mode = AIExecutionMode(mode_str)
-    except ValueError:
-        mode = AIExecutionMode.LOCAL_ONLY
+    # Determine execution mode: prioritize explicit_mode, then UserProfile
+    if explicit_mode:
+        mode_val = explicit_mode.value if isinstance(explicit_mode, AIExecutionMode) else str(explicit_mode).lower()
+        try:
+            mode = AIExecutionMode(mode_val)
+        except ValueError:
+            mode = AIExecutionMode.LOCAL_ONLY
+    else:
+        profile = getattr(user, "profile", None)
+        mode_str = getattr(profile, "ai_execution_mode", "local_only")
+        try:
+            mode = AIExecutionMode(mode_str)
+        except ValueError:
+            mode = AIExecutionMode.LOCAL_ONLY
 
     default_model = getattr(settings, "OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:1.5b")
 
     for prov in providers_qs:
+        # Strict privacy invariant: Never register or route to cloud in LOCAL_ONLY mode
+        if mode == AIExecutionMode.LOCAL_ONLY and not prov.is_local:
+            continue
+        # In CLOUD_ONLY mode, omit local providers
+        if mode == AIExecutionMode.CLOUD_ONLY and prov.is_local:
+            continue
+
         engine_prov = build_provider(to_engine_provider_config(prov))
         router.register_provider(engine_prov)
 
@@ -321,6 +337,14 @@ def build_user_model_router(
                 )
 
     if not candidates:
+        if mode == AIExecutionMode.LOCAL_ONLY:
+            raise ProviderNotConfiguredError(
+                "Execution mode is LOCAL_ONLY, but no local Ollama provider is available or configured."
+            )
+        elif mode == AIExecutionMode.CLOUD_ONLY:
+            raise ProviderNotConfiguredError(
+                "Execution mode is CLOUD_ONLY, but no cloud model provider is configured."
+            )
         raise ProviderNotConfiguredError(
             "No AI model providers found. Local Ollama or a cloud provider must be configured."
         )
@@ -842,8 +866,53 @@ def assign_agent_task(
 
 
 # ---------------------------------------------------------------------------
-# Phase 3 Multi-Agent Workflow Orchestration
+# Phase 3 & 3.1 Multi-Agent Workflow Orchestration
 # ---------------------------------------------------------------------------
+
+
+class WorkflowLockedError(Exception):
+    """Raised when an orchestration workflow is currently locked by an active execution."""
+
+    pass
+
+
+def acquire_workflow_lock(workflow_id: str, timeout_seconds: int = 3600) -> str:
+    """Atomically acquire execution lock for workflow using select_for_update."""
+    with transaction.atomic():
+        wf = OrchestrationWorkflow.objects.select_for_update().filter(id=workflow_id).first()
+        if not wf:
+            raise ValidationError("Workflow not found.")
+        now = timezone.now()
+        # Check active lock
+        if wf.is_locked and wf.locked_at:
+            elapsed = (now - wf.locked_at).total_seconds()
+            if elapsed < timeout_seconds and wf.status == OrchestrationWorkflow.Status.RUNNING:
+                raise WorkflowLockedError("Workflow is currently running in another process.")
+
+        import uuid
+
+        token = uuid.uuid4().hex
+        wf.is_locked = True
+        wf.locked_at = now
+        wf.lock_token = token
+        wf.status = OrchestrationWorkflow.Status.RUNNING
+        wf.save(update_fields=["is_locked", "locked_at", "lock_token", "status", "updated_at"])
+        return token
+
+
+def release_workflow_lock(workflow_id: str, lock_token: str | None = None) -> bool:
+    """Release workflow execution lock."""
+    with transaction.atomic():
+        wf = OrchestrationWorkflow.objects.select_for_update().filter(id=workflow_id).first()
+        if not wf:
+            return False
+        if lock_token and wf.lock_token and wf.lock_token != lock_token:
+            return False
+        wf.is_locked = False
+        wf.lock_token = ""
+        wf.locked_at = None
+        wf.save(update_fields=["is_locked", "lock_token", "locked_at", "updated_at"])
+        return True
 
 
 def create_orchestration_workflow(
@@ -863,6 +932,7 @@ def create_orchestration_workflow(
 
     sync_registered_agents()
     agent_map = {agent.agent_key: agent for agent in Agent.objects.filter(is_active=True)}
+    default_model = getattr(settings, "OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:1.5b")
 
     workflow = OrchestrationWorkflow.objects.create(
         owner=user,
@@ -870,7 +940,9 @@ def create_orchestration_workflow(
         title=title.strip() or "Multi-Agent Orchestration",
         project_idea=project_idea.strip(),
         status=OrchestrationWorkflow.Status.PENDING,
-        execution_mode=execution_mode,
+        execution_mode=execution_mode.lower(),
+        model_id=model_id or default_model,
+        cloud_consent=cloud_consent,
         total_steps=len(ORCHESTRATION_STEPS),
     )
 
@@ -895,7 +967,12 @@ def create_orchestration_workflow(
         resource_type="OrchestrationWorkflow",
         resource_id=str(workflow.id),
         actor=user,
-        details={"project_id": str(project.id) if project else None, "title": workflow.title},
+        details={
+            "project_id": str(project.id) if project else None,
+            "title": workflow.title,
+            "execution_mode": workflow.execution_mode,
+            "model_id": workflow.model_id,
+        },
     )
     return workflow
 
@@ -921,7 +998,10 @@ def cancel_orchestration_workflow(user, workflow_id: str) -> OrchestrationWorkfl
         return workflow
 
     workflow.status = OrchestrationWorkflow.Status.CANCELLED
-    workflow.save(update_fields=["status", "updated_at"])
+    workflow.is_locked = False
+    workflow.lock_token = ""
+    workflow.locked_at = None
+    workflow.save(update_fields=["status", "is_locked", "lock_token", "locked_at", "updated_at"])
 
     # Mark remaining pending/running executions as skipped
     workflow.agent_executions.filter(
@@ -946,40 +1026,68 @@ def stream_orchestration_workflow(user, workflow_id: str) -> Iterator[str]:
         yield f"data: {json.dumps({'type': 'already_finished', 'status': workflow.status, 'consolidated_result': workflow.consolidated_result})}\n\n"
         return
 
-    router, candidates, exec_mode = build_user_model_router(
-        user=user,
-        preferred_provider_id=None,
-        preferred_model_id=None,
-        project=workflow.project,
-    )
-    pref_model = getattr(settings, "OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:1.5b")
+    # Check Cloud Consent invariant
+    exec_mode_str = (workflow.execution_mode or "local_only").lower()
+    if exec_mode_str == "cloud_only" and not workflow.cloud_consent:
+        workflow.status = OrchestrationWorkflow.Status.FAILED
+        workflow.error_message = (
+            "Cloud consent is required for CLOUD_ONLY execution mode. "
+            "Please grant cloud consent or switch to LOCAL_ONLY."
+        )
+        workflow.save(update_fields=["status", "error_message", "updated_at"])
+        yield f"data: {json.dumps({'type': 'workflow_failed', 'workflow_id': str(workflow.id), 'error': workflow.error_message})}\n\n"
+        return
 
-    engine = MultiAgentOrchestrationEngine(
-        router=router,
-        execution_mode=exec_mode,
-        preferred_model_id=pref_model,
-        cloud_code_consent=False,
-        max_context_chars=3500,
-    )
-
-    workflow.status = OrchestrationWorkflow.Status.RUNNING
-    workflow.started_at = timezone.now()
-    workflow.save(update_fields=["status", "started_at", "updated_at"])
-
-    yield f"data: {json.dumps({'type': 'workflow_start', 'workflow_id': str(workflow.id), 'title': workflow.title, 'total_steps': workflow.total_steps, 'execution_mode': str(exec_mode.value)})}\n\n"
-
-    step_outputs: dict[str, Any] = {}
-
-    for existing_exec in workflow.agent_executions.filter(status=WorkflowAgentExecution.Status.COMPLETED):
-        step_outputs[existing_exec.agent_role] = existing_exec.output_data
-
-    def is_cancelled() -> bool:
-        wf = OrchestrationWorkflow.objects.filter(id=workflow.id).only("status").first()
-        return bool(wf and wf.status == OrchestrationWorkflow.Status.CANCELLED)
+    # Atomic lock acquisition
+    try:
+        lock_token = acquire_workflow_lock(str(workflow.id))
+    except WorkflowLockedError as exc:
+        yield f"data: {json.dumps({'type': 'workflow_locked', 'workflow_id': str(workflow.id), 'error': str(exc)})}\n\n"
+        return
 
     try:
+        router, candidates, exec_mode = build_user_model_router(
+            user=user,
+            preferred_provider_id=None,
+            preferred_model_id=workflow.model_id,
+            project=workflow.project,
+            explicit_mode=workflow.execution_mode,
+            cloud_consent=workflow.cloud_consent,
+        )
+
+        engine = MultiAgentOrchestrationEngine(
+            router=router,
+            candidates=candidates,
+            execution_mode=exec_mode,
+            preferred_model_id=workflow.model_id or getattr(settings, "OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:1.5b"),
+            cloud_code_consent=workflow.cloud_consent,
+            max_context_chars=3500,
+        )
+
+        workflow.started_at = timezone.now()
+        workflow.save(update_fields=["started_at", "updated_at"])
+
+        active_model_str = (
+            engine.preferred_model_id
+            if isinstance(getattr(engine, "preferred_model_id", None), str)
+            else str(workflow.model_id or "qwen2.5-coder:1.5b")
+        )
+
+        yield f"data: {json.dumps({'type': 'workflow_start', 'workflow_id': str(workflow.id), 'title': workflow.title, 'total_steps': workflow.total_steps, 'execution_mode': str(exec_mode.value), 'model_id': active_model_str})}\n\n"
+
+        step_outputs: dict[str, Any] = {}
+
+        for existing_exec in workflow.agent_executions.filter(status=WorkflowAgentExecution.Status.COMPLETED):
+            step_outputs[existing_exec.agent_role] = existing_exec.output_data
+
+        def is_cancelled() -> bool:
+            wf = OrchestrationWorkflow.objects.filter(id=workflow.id).only("status").first()
+            return bool(wf and wf.status == OrchestrationWorkflow.Status.CANCELLED)
+
         for step_idx in range(1, workflow.total_steps + 1):
             if is_cancelled():
+                workflow.status = OrchestrationWorkflow.Status.CANCELLED
+                workflow.save(update_fields=["status", "updated_at"])
                 yield f"data: {json.dumps({'type': 'workflow_cancelled', 'workflow_id': str(workflow.id)})}\n\n"
                 return
 
@@ -1030,6 +1138,12 @@ def stream_orchestration_workflow(user, workflow_id: str) -> Iterator[str]:
                     step_record.completed_at = timezone.now()
                     step_record.save()
 
+                # Mark all subsequent steps as SKIPPED
+                workflow.agent_executions.filter(
+                    step_number__gt=step_idx,
+                    status=WorkflowAgentExecution.Status.PENDING,
+                ).update(status=WorkflowAgentExecution.Status.SKIPPED)
+
                 workflow.status = OrchestrationWorkflow.Status.FAILED
                 workflow.error_message = f"Step {step_idx} ({role}) failed: {err}"
                 workflow.save(update_fields=["status", "error_message", "updated_at"])
@@ -1073,10 +1187,12 @@ def stream_orchestration_workflow(user, workflow_id: str) -> Iterator[str]:
         workflow.error_message = str(exc)
         workflow.save(update_fields=["status", "error_message", "updated_at"])
         yield f"data: {json.dumps({'type': 'workflow_failed', 'workflow_id': str(workflow.id), 'error': str(exc)})}\n\n"
+    finally:
+        release_workflow_lock(str(workflow.id), lock_token)
 
 
 def save_workflow_tasks_to_project(*, user, workflow_id: str, project_id: str) -> list[AgentTask]:
-    """Persist generated development tasks from workflow consolidation to project AgentTasks."""
+    """Persist generated development tasks from workflow consolidation to project AgentTasks idempotently."""
     workflow = get_workflow_or_404(user, workflow_id)
     project = get_object_or_404(Project, id=project_id, owner=user)
 
@@ -1093,56 +1209,80 @@ def save_workflow_tasks_to_project(*, user, workflow_id: str, project_id: str) -
     tester_agent = Agent.objects.filter(agent_key="agent.tester").first() or planner_agent
     devops_agent = Agent.objects.filter(agent_key="agent.devops").first() or planner_agent
 
-    created_tasks: list[AgentTask] = []
+    persisted_tasks: list[AgentTask] = []
     with transaction.atomic():
         for item in tasks_data:
-            title = item.get("task_title", "Engineering Task")
+            task_title_raw = item.get("task_title", "Engineering Task")
+            task_id_tag = item.get("task_id", "TASK")
+            full_title = f"[{task_id_tag}] {task_title_raw}"
             desc = item.get("description", "")
-            
+
             # Map to most relevant agent
-            lower_title = (title + " " + desc).lower()
-            if "database" in lower_title or "model" in lower_title or "migration" in lower_title:
+            lower_title = (task_title_raw + " " + desc).lower()
+            if "database" in lower_title or "model" in lower_title or "migration" in lower_title or "entity" in lower_title:
                 assigned_agent = database_agent
-            elif "frontend" in lower_title or "ui" in lower_title or "component" in lower_title:
+            elif "frontend" in lower_title or "ui" in lower_title or "component" in lower_title or "view" in lower_title:
                 assigned_agent = frontend_agent
             elif "test" in lower_title or "qa" in lower_title or "acceptance" in lower_title:
                 assigned_agent = tester_agent
-            elif "docker" in lower_title or "devops" in lower_title or "ci/cd" in lower_title:
+            elif "docker" in lower_title or "devops" in lower_title or "ci/cd" in lower_title or "container" in lower_title:
                 assigned_agent = devops_agent
             elif "backend" in lower_title or "api" in lower_title or "endpoint" in lower_title or "service" in lower_title:
                 assigned_agent = backend_agent
             else:
                 assigned_agent = planner_agent
 
-            task = AgentTask.objects.create(
+            input_ctx = {
+                "workflow_id": str(workflow.id),
+                "task_id": task_id_tag,
+                "priority": item.get("priority", "medium"),
+                "complexity": item.get("complexity", "medium"),
+                "dependencies": item.get("dependencies", []),
+                "expected_output": item.get("expected_output", ""),
+            }
+            output_sum = f"Expected: {item.get('expected_output', '')}"
+            meta = {
+                "acceptance_criteria": item.get("acceptance_criteria", []),
+                "verification_steps": item.get("verification_steps", []),
+                "origin": "multi_agent_orchestration",
+                "workflow_id": str(workflow.id),
+            }
+
+            # Idempotency check: update if already exists with same project, title, and workflow_id
+            existing = AgentTask.objects.filter(
                 project=project,
-                agent=assigned_agent,
-                assigned_by=user,
-                title=f"[{item.get('task_id', 'TASK')}] {title}",
-                instructions=desc,
-                status=AgentTask.Status.QUEUED,
-                input_context={
-                    "workflow_id": str(workflow.id),
-                    "priority": item.get("priority", "medium"),
-                    "complexity": item.get("complexity", "medium"),
-                    "dependencies": item.get("dependencies", []),
-                    "expected_output": item.get("expected_output", ""),
-                },
-                output_summary=f"Expected: {item.get('expected_output', '')}",
-                metadata={
-                    "acceptance_criteria": item.get("acceptance_criteria", []),
-                    "verification_steps": item.get("verification_steps", []),
-                    "origin": "multi_agent_orchestration",
-                },
-            )
-            created_tasks.append(task)
+                title=full_title,
+                metadata__workflow_id=str(workflow.id),
+            ).first()
+
+            if existing:
+                existing.instructions = desc
+                existing.input_context = input_ctx
+                existing.output_summary = output_sum
+                existing.metadata = meta
+                existing.agent = assigned_agent
+                existing.save()
+                persisted_tasks.append(existing)
+            else:
+                task = AgentTask.objects.create(
+                    project=project,
+                    agent=assigned_agent,
+                    assigned_by=user,
+                    title=full_title,
+                    instructions=desc,
+                    status=AgentTask.Status.QUEUED,
+                    input_context=input_ctx,
+                    output_summary=output_sum,
+                    metadata=meta,
+                )
+                persisted_tasks.append(task)
 
     log_audit_event(
         action="ai.workflow_tasks_saved",
         resource_type="Project",
         resource_id=str(project.id),
         actor=user,
-        details={"workflow_id": str(workflow.id), "tasks_saved": len(created_tasks)},
+        details={"workflow_id": str(workflow.id), "tasks_saved": len(persisted_tasks)},
     )
-    return created_tasks
+    return persisted_tasks
 

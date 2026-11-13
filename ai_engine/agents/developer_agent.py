@@ -1,3 +1,8 @@
+from __future__ import annotations
+
+import json
+from typing import Any
+
 from ai_engine.agents.base_agent import (
     AgentDefinition,
     AgentPermissionConfig,
@@ -5,6 +10,11 @@ from ai_engine.agents.base_agent import (
     AgentTaskSpec,
     AgentTaskStatus,
     BaseAgent,
+)
+from ai_engine.orchestration.contracts import (
+    BackendDeveloperOutput,
+    DatabaseArchitectOutput,
+    FrontendDeveloperOutput,
 )
 
 
@@ -24,20 +34,34 @@ class FrontendDeveloperAgent(BaseAgent):
             can_propose_commands=True,
             requires_human_approval_for_writes=True,
         ),
-        execution_metadata={"phase": "phase_3_autonomous_target"},
+        execution_metadata={"phase": "phase_3_active"},
     )
+    schema_cls = FrontendDeveloperOutput
 
-    def prepare_task(self, spec: AgentTaskSpec) -> AgentTaskResult:
-        return AgentTaskResult(
-            task_id=spec.task_id,
-            agent_id=self.definition.agent_id,
-            status=AgentTaskStatus.NOT_IMPLEMENTED,
-            summary=(
-                "Frontend Developer Agent interface registered. Autonomous code generation "
-                "is scheduled for Phase 3."
-            ),
-            metadata={"phase": "phase_1_foundation"},
+    def build_step_prompt(
+        self,
+        project_idea: str,
+        upstream_outputs: dict[str, Any],
+    ) -> tuple[str, str]:
+        arch = upstream_outputs.get("system_architect", {})
+        system_prompt = (
+            "You are the Frontend Developer Agent in an autonomous software development platform.\n"
+            "Design the UI framework, pages, routes, component hierarchy, and state management.\n"
+            "Respond with ONLY a single valid JSON object. No markdown backticks or commentary outside JSON."
         )
+        user_prompt = (
+            f"PROJECT IDEA:\n{project_idea.strip()[:600]}\n\n"
+            f"SYSTEM ARCHITECTURE:\n{json.dumps(arch)[:600]}\n\n"
+            "Required JSON format:\n"
+            "{\n"
+            '  "ui_framework_and_libraries": ["string"],\n'
+            '  "pages_and_routes": ["string"],\n'
+            '  "component_hierarchy": ["string"],\n'
+            '  "state_management_strategy": "string",\n'
+            '  "responsive_design_strategy": "string"\n'
+            "}"
+        )
+        return system_prompt, user_prompt
 
 
 class BackendDeveloperAgent(BaseAgent):
@@ -56,20 +80,34 @@ class BackendDeveloperAgent(BaseAgent):
             can_propose_commands=True,
             requires_human_approval_for_writes=True,
         ),
-        execution_metadata={"phase": "phase_3_autonomous_target"},
+        execution_metadata={"phase": "phase_3_active"},
     )
+    schema_cls = BackendDeveloperOutput
 
-    def prepare_task(self, spec: AgentTaskSpec) -> AgentTaskResult:
-        return AgentTaskResult(
-            task_id=spec.task_id,
-            agent_id=self.definition.agent_id,
-            status=AgentTaskStatus.NOT_IMPLEMENTED,
-            summary=(
-                "Backend Developer Agent interface registered. Autonomous backend synthesis "
-                "is scheduled for Phase 3."
-            ),
-            metadata={"phase": "phase_1_foundation"},
+    def build_step_prompt(
+        self,
+        project_idea: str,
+        upstream_outputs: dict[str, Any],
+    ) -> tuple[str, str]:
+        arch = upstream_outputs.get("system_architect", {})
+        system_prompt = (
+            "You are the Backend Developer Agent in an autonomous software development platform.\n"
+            "Design the backend services, REST endpoints, WebSocket channels, and authentication flow.\n"
+            "Respond with ONLY a single valid JSON object. No markdown backticks or commentary outside JSON."
         )
+        user_prompt = (
+            f"PROJECT IDEA:\n{project_idea.strip()[:600]}\n\n"
+            f"SYSTEM ARCHITECTURE:\n{json.dumps(arch)[:600]}\n\n"
+            "Required JSON format:\n"
+            "{\n"
+            '  "server_framework_and_services": ["string"],\n'
+            '  "rest_endpoints": ["string"],\n'
+            '  "websocket_channels": ["string"],\n'
+            '  "authentication_and_jwt_flow": "string",\n'
+            '  "business_logic_modules": ["string"]\n'
+            "}"
+        )
+        return system_prompt, user_prompt
 
 
 class DatabaseAgent(BaseAgent):
@@ -88,18 +126,35 @@ class DatabaseAgent(BaseAgent):
             can_propose_commands=True,
             requires_human_approval_for_writes=True,
         ),
-        execution_metadata={"phase": "phase_3_autonomous_target"},
+        execution_metadata={"phase": "phase_3_active"},
     )
+    schema_cls = DatabaseArchitectOutput
 
-    def prepare_task(self, spec: AgentTaskSpec) -> AgentTaskResult:
-        return AgentTaskResult(
-            task_id=spec.task_id,
-            agent_id=self.definition.agent_id,
-            status=AgentTaskStatus.NOT_IMPLEMENTED,
-            summary=(
-                "Database Agent interface registered. Autonomous schema generation "
-                "is scheduled for Phase 3."
-            ),
-            metadata={"phase": "phase_1_foundation"},
+    def build_step_prompt(
+        self,
+        project_idea: str,
+        upstream_outputs: dict[str, Any],
+    ) -> tuple[str, str]:
+        arch = upstream_outputs.get("system_architect", {})
+        backend = upstream_outputs.get("backend_developer", {})
+        system_prompt = (
+            "You are the Database Architect Agent in an autonomous software development platform.\n"
+            "Design the database engine, relational entities, relationships, indexes, and integrity constraints.\n"
+            "Respond with ONLY a single valid JSON object. No markdown backticks or commentary outside JSON."
         )
+        user_prompt = (
+            f"PROJECT IDEA:\n{project_idea.strip()[:500]}\n\n"
+            f"SYSTEM ARCHITECTURE:\n{json.dumps(arch)[:400]}\n\n"
+            f"BACKEND ENDPOINTS & SERVICES:\n{json.dumps(backend)[:400]}\n\n"
+            "Required JSON format:\n"
+            "{\n"
+            '  "database_engine": "string",\n'
+            '  "entities_and_attributes": ["string"],\n'
+            '  "relationships_and_foreign_keys": ["string"],\n'
+            '  "indexes_and_optimizations": ["string"],\n'
+            '  "data_integrity_constraints": ["string"]\n'
+            "}"
+        )
+        return system_prompt, user_prompt
+
 

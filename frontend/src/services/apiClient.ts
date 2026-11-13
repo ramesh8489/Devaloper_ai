@@ -393,7 +393,11 @@ export const orchestrationApi = {
     });
 
     if (!res.ok) {
-      throw new Error(`Failed to stream orchestration workflow: ${res.statusText}`);
+      if (res.status === 409) {
+        throw new Error("Workflow is currently running in another process.");
+      }
+      const errJson = await res.json().catch(() => null);
+      throw new Error(errJson?.error || `Failed to stream orchestration workflow: ${res.statusText}`);
     }
 
     const reader = res.body?.getReader();

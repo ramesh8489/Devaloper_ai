@@ -88,6 +88,9 @@ class ModelRouter:
                 # we don't silently switch to cloud!
                 filtered.append(c)
 
+        if mode == AIExecutionMode.CLOUD_ONLY and not cloud_consent_granted:
+            raise CloudConsentRequiredError("Cloud consent is required for CLOUD_ONLY execution mode.")
+
         if mode == AIExecutionMode.LOCAL_ONLY and not filtered:
             raise ProviderNotConfiguredError(
                 "Execution mode is LOCAL_ONLY, but no local Ollama provider is available or configured. "
@@ -118,12 +121,20 @@ class ModelRouter:
         request: GenerationRequest,
         candidates: list[RouteCandidate],
         mode: AIExecutionMode = AIExecutionMode.LOCAL_ONLY,
+        *,
+        is_cancelled: Callable[[], bool] | None = None,
     ) -> GenerationResponse:
+        if is_cancelled and is_cancelled():
+            raise InterruptedError("Generation cancelled by user.")
+
         if not self._providers or not candidates:
             raise ProviderNotConfiguredError(
                 "No AI model or provider is configured. Connect a local Ollama server "
                 "or add a cloud provider in Model Providers before running AI inference."
             )
+
+        if mode == AIExecutionMode.CLOUD_ONLY and not request.cloud_consent_granted:
+            raise CloudConsentRequiredError("Cloud consent is required for CLOUD_ONLY execution mode.")
 
         ordered = self._filter_candidates(
             candidates,
@@ -134,9 +145,17 @@ class ModelRouter:
         errors: list[str] = []
 
         for candidate in ordered:
+            if is_cancelled and is_cancelled():
+                raise InterruptedError("Generation cancelled by user.")
+
             provider = self._providers.get(candidate.provider_id)
             if provider is None:
                 errors.append(f"Provider '{candidate.provider_id}' is not registered.")
+                continue
+
+            # Strict privacy invariant: Never invoke cloud in LOCAL_ONLY mode
+            if not provider.config.is_local and mode == AIExecutionMode.LOCAL_ONLY:
+                errors.append(f"{candidate.provider_id}: Cloud provider rejected under LOCAL_ONLY execution mode.")
                 continue
 
             # Strict privacy invariant: Never silently switch private local request to cloud
@@ -148,11 +167,15 @@ class ModelRouter:
 
             routed_request = request.model_copy(update={"model_id": candidate.model_id})
             try:
-                response = provider.generate(routed_request)
+                try:
+                    response = provider.generate(routed_request, is_cancelled=is_cancelled)
+                except TypeError:
+                    response = provider.generate(routed_request)
+
                 if self._usage_recorder is not None:
                     self._usage_recorder(candidate.provider_id, candidate.model_id, response)
                 return response
-            except CloudConsentRequiredError:
+            except (CloudConsentRequiredError, InterruptedError):
                 raise
             except ProviderError as exc:
                 errors.append(f"{candidate.provider_id}/{candidate.model_id}: {exc.message}")

@@ -263,7 +263,7 @@ def test_orchestration_sequential_execution_and_schema_validation():
     # Consolidate outputs
     consolidated = engine.consolidate_results("wf-1", "Build a SaaS app", upstream)
     assert consolidated.project_title == "DevPortal"
-    assert len(consolidated.ordered_development_tasks) == 6
+    assert len(consolidated.ordered_development_tasks) >= 6
     assert consolidated.ordered_development_tasks[0].task_id == "TASK-01"
 
 

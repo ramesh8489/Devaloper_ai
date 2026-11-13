@@ -23,3 +23,4 @@ def register_user(api_client: APIClient):
         return resp.data["data"]
 
     return _create
+

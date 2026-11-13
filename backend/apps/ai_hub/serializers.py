@@ -257,6 +257,9 @@ class OrchestrationWorkflowSerializer(serializers.ModelSerializer):
             "project_idea",
             "status",
             "execution_mode",
+            "model_id",
+            "cloud_consent",
+            "is_locked",
             "current_step",
             "total_steps",
             "error_message",
@@ -270,6 +273,7 @@ class OrchestrationWorkflowSerializer(serializers.ModelSerializer):
         read_only_fields = (
             "id",
             "owner",
+            "is_locked",
             "current_step",
             "total_steps",
             "error_message",

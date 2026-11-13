@@ -10,7 +10,7 @@ from collections.abc import Iterator
 import json
 import os
 import time
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -180,70 +180,100 @@ class OllamaProvider(BaseLLMProvider):
             },
         }
 
-    def generate(self, request: GenerationRequest) -> GenerationResponse:
+    def generate(
+        self,
+        request: GenerationRequest,
+        *,
+        is_cancelled: Callable[[], bool] | None = None,
+    ) -> GenerationResponse:
         if not request.model_id:
             raise ProviderNotConfiguredError(
                 "No Ollama model selected. Please select an installed model (e.g. `qwen2.5-coder:1.5b`)."
             )
 
-        payload = self._build_payload(request, stream=False)
+        payload = self._build_payload(request, stream=True)
         last_exc: Exception | None = None
 
         for attempt in range(self.config.max_retries + 1):
+            if is_cancelled and is_cancelled():
+                raise InterruptedError("Generation cancelled by user.")
+
             start = time.perf_counter()
             try:
                 with self._client() as client:
-                    resp = client.post("/api/chat", json=payload)
+                    with client.stream("POST", "/api/chat", json=payload) as resp:
+                        if is_cancelled and is_cancelled():
+                            resp.close()
+                            raise InterruptedError("Generation cancelled by user.")
 
-                latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
-                if resp.status_code == 404:
-                    raise ProviderNotConfiguredError(
-                        f"Ollama model '{request.model_id}' is not installed locally. "
-                        f"Use the existing installed model `qwen2.5-coder:1.5b`."
-                    )
-                if resp.status_code in (502, 503, 504):
-                    raise ProviderError(
-                        f"Ollama service unavailable at {self.base_url} (HTTP {resp.status_code}).",
-                        code="ollama_unavailable",
-                        retryable=True,
-                    )
-                if resp.status_code >= 500:
-                    raise ProviderError(
-                        f"Ollama server error (HTTP {resp.status_code}).",
-                        code="ollama_server_error",
-                        retryable=True,
-                    )
-                resp.raise_for_status()
+                        if resp.status_code == 404:
+                            raise ProviderNotConfiguredError(
+                                f"Ollama model '{request.model_id}' is not installed locally. "
+                                f"Use the existing installed model `qwen2.5-coder:1.5b`."
+                            )
+                        if resp.status_code in (502, 503, 504):
+                            raise ProviderError(
+                                f"Ollama service unavailable at {self.base_url} (HTTP {resp.status_code}).",
+                                code="ollama_unavailable",
+                                retryable=True,
+                            )
+                        if resp.status_code >= 500:
+                            raise ProviderError(
+                                f"Ollama server error (HTTP {resp.status_code}).",
+                                code="ollama_server_error",
+                                retryable=True,
+                            )
+                        resp.raise_for_status()
 
-                try:
-                    data = resp.json()
-                except Exception as err:
-                    raise ProviderError(
-                        f"Invalid JSON response from Ollama: {err}",
-                        code="ollama_invalid_response",
-                        retryable=False,
-                    ) from err
+                        chunks: list[str] = []
+                        prompt_tokens = 0
+                        completion_tokens = 0
+                        done_reason = None
+                        total_duration = None
 
-                message = data.get("message") or {}
-                content = message.get("content", "")
-                prompt_tokens = int(data.get("prompt_eval_count") or 0)
-                completion_tokens = int(data.get("eval_count") or 0)
+                        for line in resp.iter_lines():
+                            if is_cancelled and is_cancelled():
+                                resp.close()
+                                raise InterruptedError("Generation cancelled by user.")
 
-                return GenerationResponse(
-                    provider_id=self.config.provider_id,
-                    model_id=request.model_id,
-                    content=content,
-                    usage=UsageStats(
-                        prompt_tokens=prompt_tokens,
-                        completion_tokens=completion_tokens,
-                        total_tokens=prompt_tokens + completion_tokens,
-                    ),
-                    latency_ms=latency_ms,
-                    raw_metadata={
-                        "done_reason": data.get("done_reason"),
-                        "total_duration": data.get("total_duration"),
-                    },
-                )
+                            line_str = line.strip() if isinstance(line, str) else line.decode("utf-8").strip()
+                            if not line_str:
+                                continue
+                            try:
+                                item = json.loads(line_str)
+                            except json.JSONDecodeError:
+                                continue
+
+                            msg = item.get("message") or {}
+                            delta_text = msg.get("content", "")
+                            if delta_text:
+                                chunks.append(delta_text)
+
+                            if item.get("prompt_eval_count"):
+                                prompt_tokens = int(item["prompt_eval_count"])
+                            if item.get("eval_count"):
+                                completion_tokens = int(item["eval_count"])
+                            if item.get("done"):
+                                done_reason = item.get("done_reason")
+                                total_duration = item.get("total_duration")
+                                break
+
+                        latency_ms = round((time.perf_counter() - start) * 1000.0, 2)
+                        return GenerationResponse(
+                            provider_id=self.config.provider_id,
+                            model_id=request.model_id,
+                            content="".join(chunks),
+                            usage=UsageStats(
+                                prompt_tokens=prompt_tokens,
+                                completion_tokens=completion_tokens,
+                                total_tokens=prompt_tokens + completion_tokens,
+                            ),
+                            latency_ms=latency_ms,
+                            raw_metadata={
+                                "done_reason": done_reason,
+                                "total_duration": total_duration,
+                            },
+                        )
             except httpx.TimeoutException as exc:
                 last_exc = ProviderTimeoutError(
                     f"Ollama timed out after {self.config.timeout_seconds}s on attempt {attempt + 1}."

@@ -4,6 +4,7 @@ from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsOwner
@@ -483,6 +484,17 @@ class OrchestrationStreamView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None):
+        workflow = get_workflow_or_404(request.user, str(pk))
+        if workflow.is_locked and workflow.status == OrchestrationWorkflow.Status.RUNNING:
+            return Response(
+                {
+                    "error": "Workflow is currently running in another process.",
+                    "code": "workflow_locked",
+                    "status": "conflict",
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+
         generator = stream_orchestration_workflow(request.user, str(pk))
         response = StreamingHttpResponse(generator, content_type="text/event-stream")
         response["Cache-Control"] = "no-cache"

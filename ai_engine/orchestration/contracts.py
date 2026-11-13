@@ -109,3 +109,4 @@ class ConsolidatedWorkflowResult(BaseModel):
     ordered_development_tasks: list[PlanTaskItem] = Field(default_factory=list)
     total_estimated_complexity: str = Field(default="medium")
     ready_for_review: bool = True
+

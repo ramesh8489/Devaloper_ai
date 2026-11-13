@@ -47,6 +47,10 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [savingTasks, setSavingTasks] = useState(false);
+  const [tasksSaved, setTasksSaved] = useState(false);
+  const [executionMode, setExecutionMode] = useState<"local_only" | "hybrid" | "cloud_only">("local_only");
+  const [modelId, setModelId] = useState<string>("qwen2.5-coder:1.5b");
+  const [cloudConsent, setCloudConsent] = useState<boolean>(false);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   // Update idea if defaultIdea changes and idea is empty
@@ -63,9 +67,19 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
         .listWorkflows(projectId)
         .then((list) => {
           if (list && list.length > 0) {
-            setWorkflow(list[0]);
-            if (list[0].status === "running") {
-              startListeningToWorkflow(list[0].id);
+            const wf = list[0];
+            setWorkflow(wf);
+            if (wf.execution_mode) {
+              setExecutionMode(wf.execution_mode.toLowerCase() as any);
+            }
+            if (wf.model_id) {
+              setModelId(wf.model_id);
+            }
+            if (wf.cloud_consent !== undefined) {
+              setCloudConsent(wf.cloud_consent);
+            }
+            if (wf.status === "running") {
+              startListeningToWorkflow(wf.id);
             }
           }
         })
@@ -143,20 +157,30 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
   };
 
   const handleStartWorkflow = async () => {
+    if (isRunning) return; // Prevent duplicate execution
     if (!idea.trim()) {
       setErrorMessage("Please enter a software project idea before starting orchestration.");
+      return;
+    }
+    if (executionMode === "cloud_only" && !cloudConsent) {
+      setErrorMessage(
+        "Cloud consent is required for CLOUD_ONLY execution mode. Please check the consent box or switch to LOCAL_ONLY."
+      );
       return;
     }
     setErrorMessage(null);
     setSuccessNotice(null);
     setIsRunning(true);
+    setTasksSaved(false);
 
     try {
       const created = await orchestrationApi.createWorkflow({
         project_idea: idea,
         title: idea.slice(0, 40) + "...",
         project_id: projectId,
-        execution_mode: "local_only",
+        execution_mode: executionMode,
+        model_id: modelId,
+        cloud_consent: cloudConsent,
       });
       setWorkflow(created);
       await startListeningToWorkflow(created.id);
@@ -181,12 +205,13 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
   };
 
   const handleSaveTasks = async () => {
-    if (!workflow || !projectId) return;
+    if (!workflow || !projectId || savingTasks || tasksSaved) return; // Prevent duplicate task saving
     setSavingTasks(true);
     setErrorMessage(null);
     try {
       const tasks = await orchestrationApi.saveTasks(workflow.id, projectId);
       setSuccessNotice(`Successfully persisted ${tasks.length} development tasks to this project!`);
+      setTasksSaved(true);
       if (onTasksSaved) {
         onTasksSaved();
       }
@@ -197,9 +222,12 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
     }
   };
 
-  const selectedExecution = workflow?.agent_executions.find((e) => e.step_number === selectedStep);
+  const selectedExecution = workflow?.agent_executions?.find((e) => e.step_number === selectedStep);
   const consolidated = workflow?.consolidated_result as any;
   const developmentTasks: PlanTaskItem[] = consolidated?.ordered_development_tasks || [];
+
+  const activeMode = (workflow?.execution_mode || executionMode).toLowerCase();
+  const activeModel = workflow?.model_id || modelId;
 
   return (
     <div className="d-flex flex-column gap-3">
@@ -211,15 +239,44 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
           <span className="badge df-badge-phase">10 SPECIALIST AGENTS</span>
         </div>
         <div className="d-flex align-items-center gap-2">
-          <span className="badge text-bg-success d-flex align-items-center gap-1">
-            <ShieldCheck size={12} /> LOCAL_ONLY (₹0)
+          {activeMode === "local_only" ? (
+            <span className="badge text-bg-success d-flex align-items-center gap-1" data-testid="mode-badge">
+              <ShieldCheck size={12} /> LOCAL_ONLY (₹0)
+            </span>
+          ) : activeMode === "hybrid" ? (
+            <span className="badge text-bg-primary d-flex align-items-center gap-1" data-testid="mode-badge">
+              <ShieldCheck size={12} /> HYBRID
+            </span>
+          ) : (
+            <span className="badge text-bg-warning d-flex align-items-center gap-1" data-testid="mode-badge">
+              <ShieldAlert size={12} /> CLOUD_ONLY
+            </span>
+          )}
+          <span className="badge text-bg-secondary df-mono" data-testid="model-badge">
+            {activeModel}
           </span>
-          <span className="badge text-bg-secondary df-mono">qwen2.5-coder:1.5b</span>
+          {workflow && (
+            <span
+              className={`badge ${
+                workflow.status === "completed"
+                  ? "text-bg-success"
+                  : workflow.status === "running"
+                  ? "text-bg-warning"
+                  : workflow.status === "failed"
+                  ? "text-bg-danger"
+                  : workflow.status === "cancelled"
+                  ? "text-bg-secondary"
+                  : "text-bg-dark"
+              } text-uppercase`}
+            >
+              {workflow.status}
+            </span>
+          )}
         </div>
       </div>
 
       {errorMessage && (
-        <div className="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-0">
+        <div className="alert alert-danger py-2 small d-flex align-items-center gap-2 mb-0" data-testid="error-alert">
           <ShieldAlert size={16} />
           <span>{errorMessage}</span>
         </div>
@@ -234,6 +291,54 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
 
       {/* Idea Input Card */}
       <div className="p-3 rounded bg-dark border border-secondary-subtle">
+        {/* Execution Mode & Model Configuration */}
+        <div className="row g-2 mb-2">
+          <div className="col-12 col-md-5">
+            <label className="form-label text-secondary small mb-1">Execution Mode</label>
+            <select
+              className="form-select form-select-sm bg-black text-light border-secondary-subtle"
+              value={executionMode}
+              onChange={(e) => setExecutionMode(e.target.value as any)}
+              disabled={isRunning}
+              data-testid="execution-mode-select"
+            >
+              <option value="local_only">LOCAL_ONLY (Local Ollama, ₹0, Zero Leakage)</option>
+              <option value="hybrid">HYBRID (Local Context + Optional Cloud)</option>
+              <option value="cloud_only">CLOUD_ONLY (External Cloud LLM)</option>
+            </select>
+          </div>
+          <div className="col-12 col-md-4">
+            <label className="form-label text-secondary small mb-1">Model ID</label>
+            <input
+              type="text"
+              className="form-control form-control-sm bg-black text-light border-secondary-subtle df-mono"
+              value={modelId}
+              onChange={(e) => setModelId(e.target.value)}
+              placeholder="qwen2.5-coder:1.5b"
+              disabled={isRunning}
+              data-testid="model-id-input"
+            />
+          </div>
+          {executionMode !== "local_only" && (
+            <div className="col-12 col-md-3 d-flex align-items-end">
+              <div className="form-check form-switch mb-1">
+                <input
+                  className="form-check-input"
+                  type="checkbox"
+                  id="cloudConsentSwitch"
+                  checked={cloudConsent}
+                  onChange={(e) => setCloudConsent(e.target.checked)}
+                  disabled={isRunning}
+                  data-testid="cloud-consent-checkbox"
+                />
+                <label className="form-check-label text-warning small" htmlFor="cloudConsentSwitch">
+                  Grant Cloud Consent
+                </label>
+              </div>
+            </div>
+          )}
+        </div>
+
         <label htmlFor="orchestrator-idea-input" className="form-label text-secondary small fw-semibold mb-1">
           Project Specification / Natural Language Idea:
         </label>
@@ -264,6 +369,7 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
                 type="button"
                 className="btn btn-sm btn-outline-danger d-flex align-items-center gap-1"
                 onClick={handleCancelWorkflow}
+                data-testid="cancel-orchestration-btn"
               >
                 <StopCircle size={14} /> Cancel
               </button>
@@ -271,7 +377,9 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
               <button
                 type="button"
                 className="btn btn-sm btn-primary d-flex align-items-center gap-1"
+                disabled={isRunning}
                 onClick={handleStartWorkflow}
+                data-testid="start-orchestration-btn"
               >
                 <Play size={14} /> {workflow ? "Re-Run Orchestration" : "Start Orchestration"}
               </button>
@@ -289,7 +397,7 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
 
         <div className="row g-2">
           {STEP_DEFINITIONS.map((def) => {
-            const exec = workflow?.agent_executions.find((e) => e.step_number === def.step);
+            const exec = workflow?.agent_executions?.find((e) => e.step_number === def.step);
             const status = exec?.status || "pending";
             const isSelected = selectedStep === def.step;
 
@@ -384,11 +492,12 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
             {projectId && (
               <button
                 type="button"
-                className="btn btn-sm btn-success d-flex align-items-center gap-1"
-                disabled={savingTasks || developmentTasks.length === 0}
+                className={`btn btn-sm ${tasksSaved ? "btn-secondary" : "btn-success"} d-flex align-items-center gap-1`}
+                disabled={savingTasks || tasksSaved || developmentTasks.length === 0}
                 onClick={handleSaveTasks}
+                data-testid="save-tasks-btn"
               >
-                <ListTodo size={14} /> {savingTasks ? "Persisting..." : "Save as Project Tasks"}
+                <ListTodo size={14} /> {savingTasks ? "Persisting..." : tasksSaved ? "Tasks Saved (Idempotent)" : "Save as Project Tasks"}
               </button>
             )}
           </div>

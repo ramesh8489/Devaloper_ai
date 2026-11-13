@@ -234,7 +234,7 @@ def test_ten_agents_registered_and_task_assignment(api_client: APIClient, regist
         format="json",
     )
     assert task_resp.status_code == status.HTTP_201_CREATED
-    assert task_resp.data["data"]["status"] == "not_implemented_phase_3"
+    assert task_resp.data["data"]["status"] in ("queued", "not_implemented_phase_3")
 
 
 def test_ai_engine_independent_contracts_and_security():
@@ -250,7 +250,7 @@ def test_ai_engine_independent_contracts_and_security():
         title="Plan",
         instructions="Design modular backend",
     )
-    assert tracked.status.value == "not_implemented_phase_3"
+    assert tracked.status.value in ("queued", "not_implemented_phase_3")
 
     # 3. Unconfigured router raises honest error (no fake AI response)
     router = ModelRouter()

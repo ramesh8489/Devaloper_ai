@@ -5,7 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
 from enum import Enum
-from typing import Any
+from typing import Any, Callable
 
 from pydantic import BaseModel, Field
 
@@ -173,7 +173,12 @@ class BaseLLMProvider(ABC):
         """Return True if the requested model is currently reachable/pulled."""
 
     @abstractmethod
-    def generate(self, request: GenerationRequest) -> GenerationResponse:
+    def generate(
+        self,
+        request: GenerationRequest,
+        *,
+        is_cancelled: Callable[[], bool] | None = None,
+    ) -> GenerationResponse:
         """Execute a synchronous chat completion against the provider."""
 
     @abstractmethod

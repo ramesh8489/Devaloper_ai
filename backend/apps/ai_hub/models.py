@@ -269,6 +269,11 @@ class OrchestrationWorkflow(models.Model):
         db_index=True,
     )
     execution_mode = models.CharField(max_length=20, default="local_only")
+    model_id = models.CharField(max_length=160, blank=True, default="qwen2.5-coder:1.5b")
+    cloud_consent = models.BooleanField(default=False)
+    is_locked = models.BooleanField(default=False, db_index=True)
+    locked_at = models.DateTimeField(null=True, blank=True)
+    lock_token = models.CharField(max_length=64, blank=True, default="")
     current_step = models.PositiveSmallIntegerField(default=0)
     total_steps = models.PositiveSmallIntegerField(default=10)
     error_message = models.TextField(blank=True, default="")

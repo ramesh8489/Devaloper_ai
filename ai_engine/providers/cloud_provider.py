@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 import json
 import time
-from typing import Any
+from typing import Any, Callable
 
 import httpx
 
@@ -163,10 +163,18 @@ class CloudLLMProvider(BaseLLMProvider):
         except ProviderError:
             return False
 
-    def generate(self, request: GenerationRequest) -> GenerationResponse:
+    def generate(
+        self,
+        request: GenerationRequest,
+        *,
+        is_cancelled: Callable[[], bool] | None = None,
+    ) -> GenerationResponse:
         self._validate_configured()
         if not request.model_id:
             raise ProviderNotConfiguredError("No cloud model selected for generation.")
+
+        if is_cancelled and is_cancelled():
+            raise InterruptedError("Generation cancelled by user.")
 
         if request.contains_private_code and not (
             self.config.cloud_code_consent and request.cloud_consent_granted
@@ -182,6 +190,8 @@ class CloudLLMProvider(BaseLLMProvider):
 
         last_exc: Exception | None = None
         for attempt in range(self.config.max_retries + 1):
+            if is_cancelled and is_cancelled():
+                raise InterruptedError("Generation cancelled by user.")
             start = time.perf_counter()
             try:
                 with httpx.Client(base_url=self.base_url, timeout=self.config.timeout_seconds) as client:

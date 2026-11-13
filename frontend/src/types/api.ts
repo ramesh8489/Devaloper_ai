@@ -345,6 +345,9 @@ export interface OrchestrationWorkflow {
   project_idea: string;
   status: "pending" | "running" | "completed" | "failed" | "cancelled";
   execution_mode: string;
+  model_id?: string;
+  cloud_consent?: boolean;
+  is_locked?: boolean;
   current_step: number;
   total_steps: number;
   error_message: string;
