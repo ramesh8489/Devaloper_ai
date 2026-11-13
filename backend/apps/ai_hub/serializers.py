@@ -1,6 +1,13 @@
 from rest_framework import serializers
 
-from apps.ai_hub.models import AIModel, AIProvider, Agent, AgentTask
+from apps.ai_hub.models import (
+    AIModel,
+    AIProvider,
+    Agent,
+    AgentTask,
+    Conversation,
+    ConversationMessage,
+)
 
 
 class AIProviderSerializer(serializers.ModelSerializer):
@@ -39,7 +46,10 @@ class AIProviderSerializer(serializers.ModelSerializer):
         )
 
     def validate(self, attrs):
-        provider_type = attrs.get("provider_type", getattr(self.instance, "provider_type", AIProvider.ProviderType.OLLAMA))
+        provider_type = attrs.get(
+            "provider_type",
+            getattr(self.instance, "provider_type", AIProvider.ProviderType.OLLAMA),
+        )
         base_url = attrs.get("base_url", getattr(self.instance, "base_url", ""))
         if provider_type == AIProvider.ProviderType.OLLAMA and not base_url:
             attrs["base_url"] = "http://localhost:11434"
@@ -116,3 +126,89 @@ class AgentTaskSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("id", "status", "output_summary", "metadata", "created_at", "updated_at")
 
+
+class ConversationMessageSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ConversationMessage
+        fields = (
+            "id",
+            "conversation",
+            "role",
+            "content",
+            "model_used",
+            "metadata",
+            "created_at",
+        )
+        read_only_fields = ("id", "created_at")
+
+
+class ConversationSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True, default=None)
+    messages = ConversationMessageSerializer(many=True, read_only=True)
+    message_count = serializers.IntegerField(source="messages.count", read_only=True)
+
+    class Meta:
+        model = Conversation
+        fields = (
+            "id",
+            "project",
+            "project_name",
+            "title",
+            "execution_mode",
+            "provider_used",
+            "model_used",
+            "message_count",
+            "messages",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "provider_used", "model_used", "message_count", "created_at", "updated_at")
+
+
+class SendChatRequestSerializer(serializers.Serializer):
+    message = serializers.CharField(min_length=1)
+    provider_id = serializers.UUIDField(required=False, allow_null=True)
+    model_id = serializers.CharField(required=False, allow_blank=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    include_project_context = serializers.BooleanField(default=True)
+    selected_file_paths = serializers.ListField(
+        child=serializers.CharField(), required=False, default=list
+    )
+    cloud_consent = serializers.BooleanField(default=False)
+    stream = serializers.BooleanField(default=True)
+
+
+class RequirementsAnalysisRequestSerializer(serializers.Serializer):
+    idea = serializers.CharField(min_length=5)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    provider_id = serializers.UUIDField(required=False, allow_null=True)
+    model_id = serializers.CharField(required=False, allow_blank=True)
+    include_project_context = serializers.BooleanField(default=True)
+    cloud_consent = serializers.BooleanField(default=False)
+
+
+class ArchitectureGenerationRequestSerializer(serializers.Serializer):
+    requirements = serializers.DictField(required=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    provider_id = serializers.UUIDField(required=False, allow_null=True)
+    model_id = serializers.CharField(required=False, allow_blank=True)
+    include_project_context = serializers.BooleanField(default=True)
+    cloud_consent = serializers.BooleanField(default=False)
+
+
+class DevelopmentPlanRequestSerializer(serializers.Serializer):
+    requirements_or_architecture = serializers.DictField(required=True)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    provider_id = serializers.UUIDField(required=False, allow_null=True)
+    model_id = serializers.CharField(required=False, allow_blank=True)
+    save_as_tasks = serializers.BooleanField(default=True)
+    include_project_context = serializers.BooleanField(default=True)
+    cloud_consent = serializers.BooleanField(default=False)
+
+
+class ContextPreviewRequestSerializer(serializers.Serializer):
+    project_id = serializers.UUIDField(required=True)
+    selected_file_paths = serializers.ListField(
+        child=serializers.CharField(), required=False, default=list
+    )
+    include_context = serializers.BooleanField(default=True)

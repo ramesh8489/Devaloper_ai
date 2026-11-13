@@ -1,12 +1,19 @@
 import type {
+  AIExecutionMode,
   AIModel,
   AIProvider,
   Agent,
   AgentTask,
+  ContextPreviewResult,
+  Conversation,
+  ConversationMessage,
   DashboardSummary,
+  DevelopmentPlanDoc,
   Execution,
   Project,
+  ProjectArchitectureDoc,
   ProjectFile,
+  ProjectRequirementsDoc,
   User,
   WorkspaceDetail,
 } from "../types/api";
@@ -42,7 +49,7 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, options: RequestInit = {}, retryAuth = true): Promise<T> {
   const headers = new Headers(options.headers);
-  if (!headers.has("Content-Type") && options.body) {
+  if (!headers.has("Content-Type") && options.body && !(options.body instanceof FormData)) {
     headers.set("Content-Type", "application/json");
   }
   const access = tokenStorage.getAccess();
@@ -135,6 +142,7 @@ export const projectsApi = {
 };
 
 export const aiApi = {
+  // Provider settings & Execution Mode
   listProviders: async () => {
     const res = await request<{ results: AIProvider[] } | AIProvider[]>("/ai/providers/");
     return Array.isArray(res) ? res : res.results;
@@ -154,9 +162,182 @@ export const aiApi = {
       discovered_models: string[];
     }>(`/ai/providers/${id}/health/`, { method: "POST" }),
   listModels: () => request<AIModel[]>("/ai/models/"),
+  getExecutionMode: () => request<{ ai_execution_mode: AIExecutionMode }>("/ai/execution-mode/"),
+  updateExecutionMode: (mode: AIExecutionMode) =>
+    request<{ ai_execution_mode: AIExecutionMode }>("/ai/execution-mode/", {
+      method: "PATCH",
+      body: JSON.stringify({ ai_execution_mode: mode }),
+    }),
+
+  // Agent Registry
   listAgents: () => request<Agent[]>("/agents/"),
   listAgentTasks: (projectId?: string) =>
     request<AgentTask[]>(projectId ? `/agents/tasks/?project_id=${projectId}` : "/agents/tasks/"),
+
+  // Conversation Management
+  listConversations: (projectId?: string) =>
+    request<Conversation[]>(projectId ? `/ai/conversations/?project_id=${projectId}` : "/ai/conversations/"),
+  createConversation: (body: { project_id?: string; title?: string; execution_mode?: string }) =>
+    request<Conversation>("/ai/conversations/", { method: "POST", body: JSON.stringify(body) }),
+  getConversation: (id: string) => request<Conversation>(`/ai/conversations/${id}/`),
+  renameConversation: (id: string, title: string) =>
+    request<Conversation>(`/ai/conversations/${id}/`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+  deleteConversation: (id: string) =>
+    request<null>(`/ai/conversations/${id}/`, { method: "DELETE" }),
+  listMessages: (conversationId: string) =>
+    request<ConversationMessage[]>(`/ai/conversations/${conversationId}/messages/`),
+
+  // Non-streaming chat
+  sendMessage: (
+    conversationId: string,
+    body: {
+      message: string;
+      provider_id?: string;
+      model_id?: string;
+      project_id?: string;
+      include_project_context?: boolean;
+      selected_file_paths?: string[];
+      cloud_consent?: boolean;
+    }
+  ) =>
+    request<ConversationMessage>(`/ai/conversations/${conversationId}/messages/`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // Streaming AI Chat via Server-Sent Events (SSE)
+  streamChat: async (
+    conversationId: string,
+    body: {
+      message: string;
+      provider_id?: string;
+      model_id?: string;
+      project_id?: string;
+      include_project_context?: boolean;
+      selected_file_paths?: string[];
+      cloud_consent?: boolean;
+    },
+    callbacks: {
+      onToken: (delta: string) => void;
+      onDone: (messageId: string, modelUsed: string) => void;
+      onError: (err: string) => void;
+    },
+    signal?: AbortSignal
+  ) => {
+    const access = tokenStorage.getAccess();
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (access) headers["Authorization"] = `Bearer ${access}`;
+
+    try {
+      const response = await fetch(`${API_BASE}/ai/conversations/${conversationId}/stream/`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ...body, stream: true }),
+        signal,
+      });
+
+      if (!response.ok) {
+        const errorJson = await response.json().catch(() => null);
+        throw new Error(errorJson?.error?.message || `Streaming request failed with HTTP ${response.status}`);
+      }
+
+      if (!response.body) throw new Error("No response body received from server.");
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n\n");
+        buffer = lines.pop() ?? "";
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) continue;
+          const jsonStr = trimmed.slice(5).trim();
+          try {
+            const data = JSON.parse(jsonStr);
+            if (data.type === "token") {
+              callbacks.onToken(data.delta);
+            } else if (data.type === "done") {
+              callbacks.onDone(data.message_id, data.model_used);
+            } else if (data.type === "error") {
+              callbacks.onError(data.error);
+            }
+          } catch {
+            // ignore non-json SSE heartbeats
+          }
+        }
+      }
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        callbacks.onError("Generation stopped by user.");
+      } else {
+        callbacks.onError(err instanceof Error ? err.message : "Streaming connection failure.");
+      }
+    }
+  },
+
+  // Project Context Preview
+  previewContext: (body: {
+    project_id: string;
+    selected_file_paths?: string[];
+    include_context?: boolean;
+  }) =>
+    request<ContextPreviewResult>("/ai/context/preview/", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  // AI Intelligence Tools
+  analyzeRequirements: (body: {
+    idea: string;
+    project_id?: string;
+    provider_id?: string;
+    model_id?: string;
+    include_project_context?: boolean;
+    cloud_consent?: boolean;
+  }) =>
+    request<ProjectRequirementsDoc>("/ai/intelligence/requirements/", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  generateArchitecture: (body: {
+    requirements: Record<string, unknown>;
+    project_id?: string;
+    provider_id?: string;
+    model_id?: string;
+    include_project_context?: boolean;
+    cloud_consent?: boolean;
+  }) =>
+    request<ProjectArchitectureDoc>("/ai/intelligence/architecture/", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  generateDevelopmentPlan: (body: {
+    requirements_or_architecture: Record<string, unknown>;
+    project_id?: string;
+    provider_id?: string;
+    model_id?: string;
+    save_as_tasks?: boolean;
+    include_project_context?: boolean;
+    cloud_consent?: boolean;
+  }) =>
+    request<DevelopmentPlanDoc>("/ai/intelligence/plan/", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };
 
 export const workspaceApi = {
@@ -169,4 +350,3 @@ export const workspaceApi = {
     }),
   listExecutions: () => request<Execution[]>("/executions/"),
 };
-

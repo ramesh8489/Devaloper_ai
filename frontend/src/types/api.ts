@@ -1,3 +1,5 @@
+export type AIExecutionMode = "local_only" | "cloud_only" | "hybrid";
+
 export interface UserProfile {
   id: string;
   display_name: string;
@@ -5,6 +7,7 @@ export interface UserProfile {
   organization: string;
   preferred_theme: string;
   default_workspace_mode: "cloud" | "local";
+  ai_execution_mode: AIExecutionMode;
   approved_local_root: string;
   cloud_ai_consent_default: boolean;
   updated_at: string;
@@ -128,7 +131,9 @@ export interface AgentTask {
   title: string;
   instructions: string;
   status: string;
+  input_context?: Record<string, unknown>;
   output_summary: string;
+  metadata?: Record<string, unknown>;
   created_at: string;
 }
 
@@ -210,3 +215,94 @@ export interface WorkspaceDetail {
   };
 }
 
+// Phase 2 Chat & Conversation Interfaces
+export interface ConversationMessage {
+  id: string;
+  conversation: string;
+  role: "system" | "user" | "assistant" | "tool";
+  content: string;
+  model_used: string;
+  metadata?: {
+    sources?: string[];
+    latency_ms?: number;
+  };
+  created_at: string;
+}
+
+export interface Conversation {
+  id: string;
+  project: string | null;
+  project_name: string | null;
+  title: string;
+  execution_mode: string;
+  provider_used: string;
+  model_used: string;
+  message_count: number;
+  messages?: ConversationMessage[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectRequirementsDoc {
+  project_title: string;
+  project_overview: string;
+  problem_statement: string;
+  objectives: string[];
+  target_users: string[];
+  user_roles: string[];
+  functional_requirements: string[];
+  non_functional_requirements: string[];
+  main_modules: string[];
+  frontend_requirements: string[];
+  backend_requirements: string[];
+  database_requirements: string[];
+  authentication_and_authorization: string[];
+  security_requirements: string[];
+  external_integrations: string[];
+  constraints: string[];
+  assumptions: string[];
+  open_questions: string[];
+}
+
+export interface ProjectArchitectureDoc {
+  system_architecture_overview: string;
+  frontend_architecture: string;
+  backend_architecture: string;
+  ai_architecture: string;
+  database_design: string;
+  api_design: string;
+  module_structure: string[];
+  authentication_flow: string;
+  security_architecture: string;
+  deployment_architecture: string;
+  technology_stack_recommendations: string[];
+  architecture_decisions_and_explanations: string[];
+}
+
+export interface PlanTaskItem {
+  task_id: string;
+  task_title: string;
+  description: string;
+  priority: "high" | "medium" | "low";
+  complexity: "small" | "medium" | "large";
+  dependencies: string[];
+  expected_output: string;
+  acceptance_criteria: string[];
+  verification_steps: string[];
+}
+
+export interface DevelopmentPlanDoc {
+  plan_title: string;
+  summary: string;
+  tasks: PlanTaskItem[];
+  saved_as_agent_tasks_count?: number;
+}
+
+export interface ContextPreviewResult {
+  project_id: string | null;
+  project_name: string;
+  context_sources: string[];
+  contains_private_code: boolean;
+  character_count: number;
+  preview_snippet: string;
+}

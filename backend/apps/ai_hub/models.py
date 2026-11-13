@@ -149,16 +149,25 @@ class AgentTask(models.Model):
 
 
 class Conversation(models.Model):
-    """AI workspace conversation thread bound to a project."""
+    """AI workspace conversation thread, optionally bound to a project."""
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
-    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="conversations")
+    project = models.ForeignKey(
+        "projects.Project",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="conversations",
+    )
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="conversations",
     )
     title = models.CharField(max_length=200, default="Workspace Session")
+    execution_mode = models.CharField(max_length=20, default="local_only")
+    provider_used = models.CharField(max_length=120, blank=True, default="")
+    model_used = models.CharField(max_length=160, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -166,7 +175,8 @@ class Conversation(models.Model):
         ordering = ["-updated_at"]
 
     def __str__(self) -> str:
-        return f"{self.title} ({self.project.name})"
+        proj_name = self.project.name if self.project else "General Workspace"
+        return f"{self.title} ({proj_name})"
 
 
 class ConversationMessage(models.Model):

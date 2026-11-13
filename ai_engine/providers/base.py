@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from enum import Enum
 from typing import Any
 
@@ -14,6 +15,12 @@ class ProviderType(str, Enum):
     CLOUD_OPENAI_COMPATIBLE = "openai_compatible"
     CLOUD_ANTHROPIC = "anthropic"
     CLOUD_GEMINI = "gemini"
+
+
+class AIExecutionMode(str, Enum):
+    LOCAL_ONLY = "local_only"
+    CLOUD_ONLY = "cloud_only"
+    HYBRID = "hybrid"
 
 
 class ProviderError(Exception):
@@ -68,7 +75,7 @@ class ProviderConfig(BaseModel):
     provider_type: ProviderType
     base_url: str = ""
     api_key: str | None = Field(default=None, repr=False)
-    timeout_seconds: float = Field(default=30.0, ge=1.0, le=600.0)
+    timeout_seconds: float = Field(default=60.0, ge=1.0, le=600.0)
     max_retries: int = Field(default=2, ge=0, le=5)
     is_local: bool = True
     cloud_code_consent: bool = False
@@ -113,6 +120,8 @@ class GenerationRequest(BaseModel):
     max_tokens: int = Field(default=2048, ge=1, le=65536)
     contains_private_code: bool = False
     cloud_consent_granted: bool = False
+    context_summary: str | None = None
+    stream: bool = False
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -131,6 +140,18 @@ class GenerationResponse(BaseModel):
     usage: UsageStats = Field(default_factory=UsageStats)
     latency_ms: float = 0.0
     raw_metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class StreamChunk(BaseModel):
+    """Normalized chunk emitted during streaming chat/generation."""
+
+    delta: str = ""
+    done: bool = False
+    model_id: str = ""
+    provider_id: str = ""
+    usage: UsageStats | None = None
+    finish_reason: str | None = None
+    error: str | None = None
 
 
 class BaseLLMProvider(ABC):
@@ -155,3 +176,6 @@ class BaseLLMProvider(ABC):
     def generate(self, request: GenerationRequest) -> GenerationResponse:
         """Execute a synchronous chat completion against the provider."""
 
+    @abstractmethod
+    def generate_stream(self, request: GenerationRequest) -> Iterator[StreamChunk]:
+        """Execute a streaming chat completion yielding token chunks."""

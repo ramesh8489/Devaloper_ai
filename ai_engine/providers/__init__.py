@@ -1,5 +1,8 @@
 from ai_engine.providers.base import (
+    AIExecutionMode,
     BaseLLMProvider,
+    ChatMessage,
+    CloudConsentRequiredError,
     GenerationRequest,
     GenerationResponse,
     HealthCheckResult,
@@ -10,12 +13,17 @@ from ai_engine.providers.base import (
     ProviderTimeoutError,
     ProviderType,
     RateLimitError,
+    StreamChunk,
+    UsageStats,
 )
 from ai_engine.providers.cloud_provider import CloudLLMProvider
 from ai_engine.providers.ollama_provider import OllamaProvider
 
 __all__ = [
+    "AIExecutionMode",
     "BaseLLMProvider",
+    "ChatMessage",
+    "CloudConsentRequiredError",
     "CloudLLMProvider",
     "GenerationRequest",
     "GenerationResponse",
@@ -28,5 +36,6 @@ __all__ = [
     "ProviderTimeoutError",
     "ProviderType",
     "RateLimitError",
+    "StreamChunk",
+    "UsageStats",
 ]
-

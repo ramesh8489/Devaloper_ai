@@ -193,3 +193,4 @@ if not DEBUG:
 # Encryption key for provider secrets
 DEVFORGE_ENCRYPTION_KEY = os.environ.get("DEVFORGE_ENCRYPTION_KEY", "")
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+OLLAMA_DEFAULT_MODEL = os.environ.get("OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:1.5b")

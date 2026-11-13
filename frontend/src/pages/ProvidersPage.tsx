@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Activity, Cpu, Lock, Plus, Trash2 } from "lucide-react";
+import { Activity, CheckCircle2, Cpu, Globe, Lock, Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi } from "../services/apiClient";
-import type { AIProvider } from "../types/api";
+import type { AIExecutionMode, AIProvider } from "../types/api";
 
 export const ProvidersPage: React.FC = () => {
   const { refreshWorkspaceRefs } = useWorkspaceRefs();
   const [providers, setProviders] = useState<AIProvider[]>([]);
+  const [executionMode, setExecutionMode] = useState<AIExecutionMode>("local_only");
   const [name, setName] = useState("Local Ollama");
   const [providerType, setProviderType] = useState<AIProvider["provider_type"]>("ollama");
   const [baseUrl, setBaseUrl] = useState("http://localhost:11434");
@@ -16,18 +17,33 @@ export const ProvidersPage: React.FC = () => {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadProviders = useCallback(async () => {
+  const loadProvidersAndMode = useCallback(async () => {
     try {
-      const list = await aiApi.listProviders();
+      const [list, modeRes] = await Promise.all([
+        aiApi.listProviders(),
+        aiApi.getExecutionMode().catch(() => ({ ai_execution_mode: "local_only" as AIExecutionMode })),
+      ]);
       setProviders(list);
+      setExecutionMode(modeRes?.ai_execution_mode || "local_only");
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load providers.");
     }
   }, []);
 
   useEffect(() => {
-    void loadProviders();
-  }, [loadProviders]);
+    void loadProvidersAndMode();
+  }, [loadProvidersAndMode]);
+
+  const handleModeChange = async (newMode: AIExecutionMode) => {
+    try {
+      setError(null);
+      await aiApi.updateExecutionMode(newMode);
+      setExecutionMode(newMode);
+      setMessage(`AI Execution Mode updated to ${newMode.toUpperCase()}.`);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to update execution mode.");
+    }
+  };
 
   const handleAddProvider = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,7 +59,7 @@ export const ProvidersPage: React.FC = () => {
       });
       setApiKey("");
       setMessage("AI provider saved securely. Run a health check to verify connectivity.");
-      await Promise.all([loadProviders(), refreshWorkspaceRefs()]);
+      await Promise.all([loadProvidersAndMode(), refreshWorkspaceRefs()]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to save provider.");
     }
@@ -55,8 +71,12 @@ export const ProvidersPage: React.FC = () => {
     setMessage(null);
     try {
       const res = await aiApi.checkHealth(id);
-      setMessage(`${res.status.toUpperCase()}: ${res.detail}`);
-      await Promise.all([loadProviders(), refreshWorkspaceRefs()]);
+      setMessage(
+        `${res.status.toUpperCase()}: ${res.detail} ${
+          res.discovered_models.length > 0 ? `(Models: ${res.discovered_models.join(", ")})` : ""
+        }`
+      );
+      await Promise.all([loadProvidersAndMode(), refreshWorkspaceRefs()]);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Health check failed.");
     } finally {
@@ -65,24 +85,102 @@ export const ProvidersPage: React.FC = () => {
   };
 
   const handleDelete = async (id: string) => {
+    if (!window.confirm("Remove this provider?")) return;
     await aiApi.deleteProvider(id);
-    await Promise.all([loadProviders(), refreshWorkspaceRefs()]);
+    await Promise.all([loadProvidersAndMode(), refreshWorkspaceRefs()]);
   };
 
   return (
     <div className="d-flex flex-column gap-4">
       <div>
-        <h2 className="h4 fw-bold text-white mb-1">Model Providers</h2>
+        <h2 className="h4 fw-bold text-white mb-1">AI Providers & Execution Policy</h2>
         <p className="text-secondary small mb-0">
-          Connect local Ollama instances or pluggable cloud LLM endpoints. API keys are encrypted at
-          rest and never returned to the browser.
+          Configure local Ollama (`qwen2.5-coder:1.5b`) or optional cloud providers. Enforce strict
+          local-only or consented hybrid routing policies.
         </p>
       </div>
 
       {message && <div className="alert alert-info py-2 small mb-0">{message}</div>}
       {error && <div className="alert alert-danger py-2 small mb-0">{error}</div>}
 
+      {/* Execution Mode Card */}
+      <div className="df-card p-3">
+        <div className="d-flex align-items-center justify-content-between mb-2">
+          <div className="d-flex align-items-center gap-2">
+            <ShieldCheck size={18} className="text-success" />
+            <h3 className="h6 fw-semibold text-white mb-0">AI Execution Mode</h3>
+          </div>
+          <span className="badge df-badge-phase">{(executionMode || "local_only").toUpperCase()}</span>
+        </div>
+        <p className="small text-secondary mb-3">
+          Determines how DevForge AI routes prompt and intelligence requests across available providers.
+        </p>
+
+        <div className="row g-2">
+          <div className="col-md-4">
+            <div
+              className={`p-3 rounded border cursor-pointer h-100 ${
+                executionMode === "local_only"
+                  ? "border-primary bg-primary bg-opacity-10"
+                  : "border-secondary-subtle bg-dark"
+              }`}
+              style={{ cursor: "pointer" }}
+              onClick={() => void handleModeChange("local_only")}
+            >
+              <div className="fw-semibold text-white d-flex align-items-center justify-content-between">
+                <span>LOCAL_ONLY (₹0)</span>
+                {executionMode === "local_only" && <CheckCircle2 size={16} className="text-primary" />}
+              </div>
+              <small className="text-secondary d-block mt-1">
+                100% private. All inference uses local Ollama. Zero code ever leaves your machine.
+              </small>
+            </div>
+          </div>
+
+          <div className="col-md-4">
+            <div
+              className={`p-3 rounded border cursor-pointer h-100 ${
+                executionMode === "hybrid"
+                  ? "border-primary bg-primary bg-opacity-10"
+                  : "border-secondary-subtle bg-dark"
+              }`}
+              style={{ cursor: "pointer" }}
+              onClick={() => void handleModeChange("hybrid")}
+            >
+              <div className="fw-semibold text-white d-flex align-items-center justify-content-between">
+                <span>HYBRID</span>
+                {executionMode === "hybrid" && <CheckCircle2 size={16} className="text-primary" />}
+              </div>
+              <small className="text-secondary d-block mt-1">
+                Prioritizes local Ollama. Cloud fallback strictly gated by explicit user privacy consent.
+              </small>
+            </div>
+          </div>
+
+          <div className="col-md-4">
+            <div
+              className={`p-3 rounded border cursor-pointer h-100 ${
+                executionMode === "cloud_only"
+                  ? "border-primary bg-primary bg-opacity-10"
+                  : "border-secondary-subtle bg-dark"
+              }`}
+              style={{ cursor: "pointer" }}
+              onClick={() => void handleModeChange("cloud_only")}
+            >
+              <div className="fw-semibold text-white d-flex align-items-center justify-content-between">
+                <span>CLOUD_ONLY</span>
+                {executionMode === "cloud_only" && <CheckCircle2 size={16} className="text-primary" />}
+              </div>
+              <small className="text-secondary d-block mt-1">
+                Uses external OpenAI-compatible endpoints only. Requires configured API key and consent.
+              </small>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div className="row g-3">
+        {/* Add Provider Form */}
         <div className="col-lg-5">
           <form onSubmit={handleAddProvider} className="df-card p-3 d-flex flex-column gap-3">
             <h3 className="h6 fw-semibold text-white mb-0">
@@ -148,7 +246,7 @@ export const ProvidersPage: React.FC = () => {
               <>
                 <div>
                   <label className="form-label small text-secondary" htmlFor="prov-key">
-                    API Key (Write-Only, Encrypted)
+                    API Key (Write-Only, Fernet Encrypted)
                   </label>
                   <input
                     id="prov-key"
@@ -182,13 +280,14 @@ export const ProvidersPage: React.FC = () => {
           </form>
         </div>
 
+        {/* Configured Providers List */}
         <div className="col-lg-7">
           <div className="df-card p-3 h-100">
             <h3 className="h6 fw-semibold text-white mb-3">Configured Providers</h3>
             {providers.length === 0 ? (
               <div className="text-secondary small">
-                No providers configured yet. Add Local Ollama (`http://localhost:11434`) or a cloud
-                endpoint to test connectivity and discover models.
+                No providers configured yet. Local Ollama (`http://localhost:11434`) is initialized
+                by default.
               </div>
             ) : (
               <div className="d-flex flex-column gap-2">
@@ -197,12 +296,17 @@ export const ProvidersPage: React.FC = () => {
                     <div className="d-flex justify-content-between align-items-start gap-2">
                       <div>
                         <div className="fw-semibold text-white d-flex align-items-center gap-2">
-                          <Cpu size={15} className="text-info" />
+                          {p.is_local ? (
+                            <Cpu size={15} className="text-info" />
+                          ) : (
+                            <Globe size={15} className="text-warning" />
+                          )}
                           <span>{p.name}</span>
                           <span className="badge text-bg-secondary">{p.provider_type}</span>
+                          {p.is_local && <span className="badge text-bg-success">₹0 Local</span>}
                         </div>
                         <div className="small text-secondary df-mono mt-1">{p.base_url}</div>
-                        <div className="small mt-1">
+                        <div className="small mt-1 d-flex align-items-center gap-2">
                           <span
                             className={`badge ${
                               p.last_health_status === "online"
@@ -215,8 +319,8 @@ export const ProvidersPage: React.FC = () => {
                             {p.last_health_status}
                           </span>
                           {p.has_api_key && (
-                            <span className="ms-2 text-info small">
-                              <Lock size={12} className="me-1" />
+                            <span className="text-info small d-flex align-items-center gap-1">
+                              <Lock size={12} />
                               API key encrypted
                             </span>
                           )}
@@ -234,7 +338,7 @@ export const ProvidersPage: React.FC = () => {
                           onClick={() => void handleHealthCheck(p.id)}
                         >
                           <Activity size={13} />
-                          {checkingId === p.id ? "Checking..." : "Health"}
+                          {checkingId === p.id ? "Checking..." : "Health Check"}
                         </button>
                         <button
                           type="button"
@@ -255,4 +359,3 @@ export const ProvidersPage: React.FC = () => {
     </div>
   );
 };
-

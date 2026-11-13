@@ -15,6 +15,7 @@ class UserProfileSerializer(serializers.ModelSerializer):
             "organization",
             "preferred_theme",
             "default_workspace_mode",
+            "ai_execution_mode",
             "approved_local_root",
             "cloud_ai_consent_default",
             "updated_at",

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+import json
 import time
 from typing import Any
 
@@ -19,6 +21,7 @@ from ai_engine.providers.base import (
     ProviderNotConfiguredError,
     ProviderTimeoutError,
     RateLimitError,
+    StreamChunk,
     UsageStats,
 )
 
@@ -240,3 +243,87 @@ class CloudLLMProvider(BaseLLMProvider):
         assert last_exc is not None
         raise last_exc
 
+    def generate_stream(self, request: GenerationRequest) -> Iterator[StreamChunk]:
+        """Stream real-time tokens from an OpenAI-compatible cloud endpoint."""
+        self._validate_configured()
+        if not request.model_id:
+            raise ProviderNotConfiguredError("No cloud model selected for generation.")
+
+        if request.contains_private_code and not (
+            self.config.cloud_code_consent and request.cloud_consent_granted
+        ):
+            raise CloudConsentRequiredError()
+
+        payload: dict[str, Any] = {
+            "model": request.model_id,
+            "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+            "temperature": request.temperature,
+            "max_tokens": request.max_tokens,
+            "stream": True,
+        }
+
+        try:
+            with httpx.Client(base_url=self.base_url, timeout=self.config.timeout_seconds) as client:
+                with client.stream("POST", "/chat/completions", json=payload, headers=self._headers()) as response:
+                    if response.status_code in (401, 403):
+                        yield StreamChunk(
+                            error="Cloud authentication failed.",
+                            done=True,
+                            model_id=request.model_id,
+                            provider_id=self.config.provider_id,
+                        )
+                        return
+                    if response.status_code == 429:
+                        yield StreamChunk(
+                            error="Cloud provider rate limit exceeded.",
+                            done=True,
+                            model_id=request.model_id,
+                            provider_id=self.config.provider_id,
+                        )
+                        return
+                    if response.status_code >= 400:
+                        yield StreamChunk(
+                            error=f"Cloud streaming error HTTP {response.status_code}.",
+                            done=True,
+                            model_id=request.model_id,
+                            provider_id=self.config.provider_id,
+                        )
+                        return
+
+                    for raw_line in response.iter_lines():
+                        line = raw_line.strip() if isinstance(raw_line, str) else raw_line.decode("utf-8").strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        body = line[len("data:") :].strip()
+                        if body == "[DONE]":
+                            yield StreamChunk(
+                                delta="",
+                                done=True,
+                                model_id=request.model_id,
+                                provider_id=self.config.provider_id,
+                            )
+                            break
+                        try:
+                            parsed = json.loads(body)
+                        except json.JSONDecodeError:
+                            continue
+                        choices = parsed.get("choices") or []
+                        if not choices:
+                            continue
+                        delta = choices[0].get("delta") or {}
+                        token = delta.get("content", "")
+                        finish_reason = choices[0].get("finish_reason")
+                        yield StreamChunk(
+                            delta=token,
+                            done=bool(finish_reason),
+                            model_id=request.model_id,
+                            provider_id=self.config.provider_id,
+                            finish_reason=finish_reason,
+                        )
+        except Exception as exc:
+            yield StreamChunk(
+                error=f"Cloud stream failure: {exc}",
+                done=True,
+                model_id=request.model_id,
+                provider_id=self.config.provider_id,
+            )

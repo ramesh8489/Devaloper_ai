@@ -39,6 +39,11 @@ class UserProfile(models.Model):
         CLOUD = "cloud", "Cloud Workspace"
         LOCAL = "local", "Local Computer Workspace"
 
+    class AIExecutionMode(models.TextChoices):
+        LOCAL_ONLY = "local_only", "Local Only (Ollama)"
+        CLOUD_ONLY = "cloud_only", "Cloud Only"
+        HYBRID = "hybrid", "Hybrid"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="profile")
     display_name = models.CharField(max_length=120, blank=True, default="")
@@ -49,6 +54,11 @@ class UserProfile(models.Model):
         max_length=16,
         choices=WorkspaceMode.choices,
         default=WorkspaceMode.CLOUD,
+    )
+    ai_execution_mode = models.CharField(
+        max_length=20,
+        choices=AIExecutionMode.choices,
+        default=AIExecutionMode.LOCAL_ONLY,
     )
     approved_local_root = models.CharField(max_length=512, blank=True, default="")
     cloud_ai_consent_default = models.BooleanField(default=False)

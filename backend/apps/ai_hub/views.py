@@ -1,27 +1,53 @@
+from django.http import StreamingHttpResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsOwner
-from apps.ai_hub.models import AIModel, AIProvider, Agent, AgentTask
+from apps.ai_hub.models import (
+    AIModel,
+    AIProvider,
+    Agent,
+    AgentTask,
+    Conversation,
+    ConversationMessage,
+)
 from apps.ai_hub.serializers import (
     AIModelSerializer,
     AIProviderSerializer,
     AgentSerializer,
     AgentTaskSerializer,
+    ArchitectureGenerationRequestSerializer,
+    ContextPreviewRequestSerializer,
+    ConversationMessageSerializer,
+    ConversationSerializer,
+    DevelopmentPlanRequestSerializer,
+    RequirementsAnalysisRequestSerializer,
+    SendChatRequestSerializer,
 )
 from apps.ai_hub.services import (
+    analyze_requirements,
     assign_agent_task,
+    create_conversation,
     create_provider_for_user,
+    delete_conversation,
+    execute_chat_message,
+    generate_architecture,
+    generate_development_plan,
+    get_conversation_or_404,
+    get_project_context,
+    list_conversations,
+    rename_conversation,
     run_provider_health_check,
+    stream_chat_message,
     sync_registered_agents,
 )
 from apps.audit.services import log_audit_event
 from apps.projects.models import Project
-from config.responses import api_success
+from config.responses import api_error, api_success
 
 
 class AIProviderViewSet(viewsets.ModelViewSet):
@@ -54,7 +80,7 @@ class AIProviderViewSet(viewsets.ModelViewSet):
             base_url=data.get("base_url", "http://localhost:11434"),
             api_key=data.get("api_key", ""),
             cloud_code_consent=data.get("cloud_code_consent", False),
-            timeout_seconds=data.get("timeout_seconds", 30),
+            timeout_seconds=data.get("timeout_seconds", 60),
             max_retries=data.get("max_retries", 2),
             request=request,
         )
@@ -111,6 +137,229 @@ class AIModelListView(APIView):
         return api_success(AIModelSerializer(models_qs, many=True).data)
 
 
+class ExecutionModeView(APIView):
+    """Inspect or update the user's AI execution mode (local_only, cloud_only, hybrid)."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        mode = getattr(request.user.profile, "ai_execution_mode", "local_only")
+        return api_success({"ai_execution_mode": mode})
+
+    def patch(self, request):
+        new_mode = request.data.get("ai_execution_mode")
+        if new_mode not in ("local_only", "cloud_only", "hybrid"):
+            raise ValidationError({"ai_execution_mode": "Must be local_only, cloud_only, or hybrid."})
+        request.user.profile.ai_execution_mode = new_mode
+        request.user.profile.save(update_fields=["ai_execution_mode", "updated_at"])
+        return api_success({"ai_execution_mode": new_mode}, message="AI execution mode updated.")
+
+
+# ---------------------------------------------------------------------------
+# Conversation Endpoints
+# ---------------------------------------------------------------------------
+
+
+class ConversationViewSet(viewsets.ModelViewSet):
+    serializer_class = ConversationSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        project_id = self.request.query_params.get("project_id")
+        return list_conversations(self.request.user, project_id=project_id)
+
+    def list(self, request, *args, **kwargs):
+        queryset = self.get_queryset()
+        return api_success(self.get_serializer(queryset, many=True).data)
+
+    def retrieve(self, request, pk=None):
+        conv = get_conversation_or_404(request.user, pk)
+        return api_success(self.get_serializer(conv).data)
+
+    def create(self, request, *args, **kwargs):
+        project_id = request.data.get("project_id")
+        title = request.data.get("title", "Workspace Session")
+        execution_mode = request.data.get("execution_mode", "local_only")
+        conv = create_conversation(
+            request.user,
+            project_id=project_id,
+            title=title,
+            execution_mode=execution_mode,
+        )
+        return api_success(
+            self.get_serializer(conv).data,
+            message="Conversation created.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def partial_update(self, request, pk=None):
+        new_title = request.data.get("title")
+        if not new_title:
+            raise ValidationError({"title": "Title cannot be empty."})
+        conv = rename_conversation(request.user, pk, new_title)
+        return api_success(self.get_serializer(conv).data, message="Conversation renamed.")
+
+    def destroy(self, request, pk=None):
+        delete_conversation(request.user, pk)
+        return api_success(None, message="Conversation deleted.")
+
+
+class ConversationMessagesView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, conversation_id):
+        conv = get_conversation_or_404(request.user, conversation_id)
+        messages = conv.messages.order_by("created_at")
+        return api_success(ConversationMessageSerializer(messages, many=True).data)
+
+    def post(self, request, conversation_id):
+        serializer = SendChatRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        asst_msg, resp = execute_chat_message(
+            user=request.user,
+            conversation_id=conversation_id,
+            user_text=data["message"],
+            preferred_provider_id=str(data["provider_id"]) if data.get("provider_id") else None,
+            preferred_model_id=data.get("model_id"),
+            project_id=str(data["project_id"]) if data.get("project_id") else None,
+            include_project_context=data.get("include_project_context", True),
+            selected_file_paths=data.get("selected_file_paths"),
+            cloud_consent=data.get("cloud_consent", False),
+        )
+        return api_success(
+            ConversationMessageSerializer(asst_msg).data,
+            message="Message processed.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+
+class ConversationStreamView(APIView):
+    """Server-Sent Events (SSE) streaming chat endpoint."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, conversation_id):
+        serializer = SendChatRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        stream_gen = stream_chat_message(
+            user=request.user,
+            conversation_id=conversation_id,
+            user_text=data["message"],
+            preferred_provider_id=str(data["provider_id"]) if data.get("provider_id") else None,
+            preferred_model_id=data.get("model_id"),
+            project_id=str(data["project_id"]) if data.get("project_id") else None,
+            include_project_context=data.get("include_project_context", True),
+            selected_file_paths=data.get("selected_file_paths"),
+            cloud_consent=data.get("cloud_consent", False),
+        )
+
+        response = StreamingHttpResponse(stream_gen, content_type="text/event-stream")
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"
+        return response
+
+
+# ---------------------------------------------------------------------------
+# Project Context & Intelligence Endpoints
+# ---------------------------------------------------------------------------
+
+
+class ContextPreviewView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ContextPreviewRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        built, project = get_project_context(
+            user=request.user,
+            project_id=str(data["project_id"]),
+            selected_file_paths=data.get("selected_file_paths"),
+            include_context=data.get("include_context", True),
+        )
+        return api_success(
+            {
+                "project_id": str(project.id) if project else None,
+                "project_name": project.name if project else "",
+                "context_sources": built.context_sources,
+                "contains_private_code": built.contains_private_code,
+                "character_count": built.context_character_count,
+                "preview_snippet": built.system_prompt_addition[:1000],
+            }
+        )
+
+
+class RequirementsAnalysisView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = RequirementsAnalysisRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        doc = analyze_requirements(
+            user=request.user,
+            idea=data["idea"],
+            project_id=str(data["project_id"]) if data.get("project_id") else None,
+            preferred_provider_id=str(data["provider_id"]) if data.get("provider_id") else None,
+            preferred_model_id=data.get("model_id"),
+            include_project_context=data.get("include_project_context", True),
+            cloud_consent=data.get("cloud_consent", False),
+        )
+        return api_success(doc, message="Requirements analysis generated.")
+
+
+class ArchitectureGenerationView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = ArchitectureGenerationRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        doc = generate_architecture(
+            user=request.user,
+            requirements=data["requirements"],
+            project_id=str(data["project_id"]) if data.get("project_id") else None,
+            preferred_provider_id=str(data["provider_id"]) if data.get("provider_id") else None,
+            preferred_model_id=data.get("model_id"),
+            include_project_context=data.get("include_project_context", True),
+            cloud_consent=data.get("cloud_consent", False),
+        )
+        return api_success(doc, message="System architecture generated.")
+
+
+class DevelopmentPlanningView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        serializer = DevelopmentPlanRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        doc = generate_development_plan(
+            user=request.user,
+            requirements_or_architecture=data["requirements_or_architecture"],
+            project_id=str(data["project_id"]) if data.get("project_id") else None,
+            preferred_provider_id=str(data["provider_id"]) if data.get("provider_id") else None,
+            preferred_model_id=data.get("model_id"),
+            save_as_tasks=data.get("save_as_tasks", True),
+            include_project_context=data.get("include_project_context", True),
+            cloud_consent=data.get("cloud_consent", False),
+        )
+        return api_success(doc, message="Development plan generated.")
+
+
+# ---------------------------------------------------------------------------
+# Agent Endpoints
+# ---------------------------------------------------------------------------
+
+
 class AgentListView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -151,4 +400,3 @@ class AgentTaskListCreateView(APIView):
             message="Agent task registered (autonomous execution activates in Phase 3).",
             status_code=status.HTTP_201_CREATED,
         )
-
