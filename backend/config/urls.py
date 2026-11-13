@@ -3,7 +3,7 @@ from django.urls import include, path
 from rest_framework.permissions import AllowAny
 from rest_framework.views import APIView
 
-from apps.ai_hub.urls import agent_urlpatterns, ai_urlpatterns
+from apps.ai_hub.urls import agent_urlpatterns, ai_urlpatterns, orchestration_urlpatterns
 from apps.workspace.urls import execution_urlpatterns, workspace_urlpatterns
 from config.responses import api_success
 
@@ -12,7 +12,7 @@ class HealthCheckView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        return api_success({"status": "healthy", "service": "devforge-ai-backend", "phase": 1})
+        return api_success({"status": "healthy", "service": "devforge-ai-backend", "phase": 3})
 
 
 urlpatterns = [
@@ -22,6 +22,7 @@ urlpatterns = [
     path("api/projects/", include("apps.projects.urls")),
     path("api/ai/", include(ai_urlpatterns)),
     path("api/agents/", include(agent_urlpatterns)),
+    path("api/orchestration/", include(orchestration_urlpatterns)),
     path("api/workspace/", include(workspace_urlpatterns)),
     path("api/executions/", include(execution_urlpatterns)),
 ]

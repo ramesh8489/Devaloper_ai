@@ -13,15 +13,23 @@ from apps.ai_hub.views import (
     ConversationViewSet,
     DevelopmentPlanningView,
     ExecutionModeView,
+    OrchestrationStreamView,
+    OrchestrationWorkflowViewSet,
     RequirementsAnalysisView,
 )
 
 router = DefaultRouter()
 router.register(r"providers", AIProviderViewSet, basename="ai-provider")
 router.register(r"conversations", ConversationViewSet, basename="ai-conversation")
+router.register(r"orchestration/workflows", OrchestrationWorkflowViewSet, basename="orchestration-workflow")
 
 ai_urlpatterns = [
     path("", include(router.urls)),
+    path(
+        "orchestration/workflows/<uuid:pk>/stream/",
+        OrchestrationStreamView.as_view(),
+        name="orchestration-workflow-stream",
+    ),
     path("models/", AIModelListView.as_view(), name="ai-models"),
     path("execution-mode/", ExecutionModeView.as_view(), name="ai-execution-mode"),
     path("context/preview/", ContextPreviewView.as_view(), name="ai-context-preview"),
@@ -56,3 +64,16 @@ agent_urlpatterns = [
     path("", AgentListView.as_view(), name="agent-list"),
     path("tasks/", AgentTaskListCreateView.as_view(), name="agent-task-list"),
 ]
+
+orchestration_router = DefaultRouter()
+orchestration_router.register(r"workflows", OrchestrationWorkflowViewSet, basename="standalone-orchestration-workflow")
+
+orchestration_urlpatterns = [
+    path("", include(orchestration_router.urls)),
+    path(
+        "workflows/<uuid:pk>/stream/",
+        OrchestrationStreamView.as_view(),
+        name="standalone-orchestration-workflow-stream",
+    ),
+]
+

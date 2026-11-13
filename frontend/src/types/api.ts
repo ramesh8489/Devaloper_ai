@@ -306,3 +306,53 @@ export interface ContextPreviewResult {
   character_count: number;
   preview_snippet: string;
 }
+
+export interface WorkflowAgentExecution {
+  id: string;
+  workflow: string;
+  step_number: number;
+  agent_role: string;
+  agent_name: string;
+  agent_key: string;
+  status: "pending" | "running" | "completed" | "failed" | "skipped";
+  input_summary: string;
+  output_data: Record<string, any>;
+  duration_seconds: number;
+  retry_count: number;
+  error_details: string;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface ConsolidatedWorkflowResult {
+  workflow_id: string;
+  project_title: string;
+  executive_summary: string;
+  architectural_synthesis: string;
+  agent_outputs: Record<string, any>;
+  ordered_development_tasks: PlanTaskItem[];
+  total_estimated_complexity: string;
+  ready_for_review: boolean;
+}
+
+export interface OrchestrationWorkflow {
+  id: string;
+  owner: string;
+  project: string | null;
+  project_name?: string | null;
+  title: string;
+  project_idea: string;
+  status: "pending" | "running" | "completed" | "failed" | "cancelled";
+  execution_mode: string;
+  current_step: number;
+  total_steps: number;
+  error_message: string;
+  consolidated_result: ConsolidatedWorkflowResult | Record<string, any>;
+  agent_executions: WorkflowAgentExecution[];
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+

@@ -172,3 +172,4 @@ class RequirementsAnalyzer:
         raise ValueError(
             f"Failed to produce valid requirements JSON after {self.max_retries + 1} attempts. Last error: {last_error}"
         )
+

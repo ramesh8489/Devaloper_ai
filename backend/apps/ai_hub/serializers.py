@@ -7,6 +7,8 @@ from apps.ai_hub.models import (
     AgentTask,
     Conversation,
     ConversationMessage,
+    OrchestrationWorkflow,
+    WorkflowAgentExecution,
 )
 
 
@@ -212,3 +214,85 @@ class ContextPreviewRequestSerializer(serializers.Serializer):
         child=serializers.CharField(), required=False, default=list
     )
     include_context = serializers.BooleanField(default=True)
+
+
+class WorkflowAgentExecutionSerializer(serializers.ModelSerializer):
+    agent_name = serializers.CharField(source="agent.name", read_only=True)
+    agent_key = serializers.CharField(source="agent.agent_key", read_only=True)
+
+    class Meta:
+        model = WorkflowAgentExecution
+        fields = (
+            "id",
+            "workflow",
+            "step_number",
+            "agent_role",
+            "agent_name",
+            "agent_key",
+            "status",
+            "input_summary",
+            "output_data",
+            "duration_seconds",
+            "retry_count",
+            "error_details",
+            "started_at",
+            "completed_at",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
+class OrchestrationWorkflowSerializer(serializers.ModelSerializer):
+    agent_executions = WorkflowAgentExecutionSerializer(many=True, read_only=True)
+    project_name = serializers.CharField(source="project.name", read_only=True, allow_null=True)
+
+    class Meta:
+        model = OrchestrationWorkflow
+        fields = (
+            "id",
+            "owner",
+            "project",
+            "project_name",
+            "title",
+            "project_idea",
+            "status",
+            "execution_mode",
+            "current_step",
+            "total_steps",
+            "error_message",
+            "consolidated_result",
+            "agent_executions",
+            "started_at",
+            "completed_at",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "owner",
+            "current_step",
+            "total_steps",
+            "error_message",
+            "consolidated_result",
+            "agent_executions",
+            "started_at",
+            "completed_at",
+            "created_at",
+            "updated_at",
+        )
+
+
+class StartWorkflowRequestSerializer(serializers.Serializer):
+    project_idea = serializers.CharField(min_length=5)
+    title = serializers.CharField(required=False, default="Multi-Agent Orchestration", max_length=200)
+    project_id = serializers.UUIDField(required=False, allow_null=True)
+    execution_mode = serializers.ChoiceField(
+        choices=["local_only", "hybrid", "cloud_only"], required=False, default="local_only"
+    )
+    model_id = serializers.CharField(required=False, allow_blank=True)
+    cloud_consent = serializers.BooleanField(default=False)
+
+
+class SaveWorkflowTasksRequestSerializer(serializers.Serializer):
+    project_id = serializers.UUIDField(required=True)
+

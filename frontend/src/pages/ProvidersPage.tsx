@@ -24,7 +24,7 @@ export const ProvidersPage: React.FC = () => {
         aiApi.getExecutionMode().catch(() => ({ ai_execution_mode: "local_only" as AIExecutionMode })),
       ]);
       setProviders(list);
-      setExecutionMode(modeRes?.ai_execution_mode || "local_only");
+      setExecutionMode(modeRes.ai_execution_mode);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load providers.");
     }
@@ -110,7 +110,7 @@ export const ProvidersPage: React.FC = () => {
             <ShieldCheck size={18} className="text-success" />
             <h3 className="h6 fw-semibold text-white mb-0">AI Execution Mode</h3>
           </div>
-          <span className="badge df-badge-phase">{(executionMode || "local_only").toUpperCase()}</span>
+          <span className="badge df-badge-phase">{executionMode.toUpperCase()}</span>
         </div>
         <p className="small text-secondary mb-3">
           Determines how DevForge AI routes prompt and intelligence requests across available providers.

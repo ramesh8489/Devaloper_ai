@@ -10,6 +10,7 @@ import type {
   DashboardSummary,
   DevelopmentPlanDoc,
   Execution,
+  OrchestrationWorkflow,
   Project,
   ProjectArchitectureDoc,
   ProjectFile,
@@ -350,3 +351,75 @@ export const workspaceApi = {
     }),
   listExecutions: () => request<Execution[]>("/executions/"),
 };
+
+export const orchestrationApi = {
+  listWorkflows: (projectId?: string) =>
+    request<OrchestrationWorkflow[]>(
+      projectId ? `/orchestration/workflows/?project_id=${projectId}` : "/orchestration/workflows/"
+    ),
+  createWorkflow: (body: {
+    project_idea: string;
+    title?: string;
+    project_id?: string;
+    execution_mode?: string;
+    model_id?: string;
+    cloud_consent?: boolean;
+  }) =>
+    request<OrchestrationWorkflow>("/orchestration/workflows/", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getWorkflow: (id: string) => request<OrchestrationWorkflow>(`/orchestration/workflows/${id}/`),
+  cancelWorkflow: (id: string) =>
+    request<OrchestrationWorkflow>(`/orchestration/workflows/${id}/cancel/`, { method: "POST" }),
+  saveTasks: (id: string, projectId: string) =>
+    request<AgentTask[]>(`/orchestration/workflows/${id}/save-tasks/`, {
+      method: "POST",
+      body: JSON.stringify({ project_id: projectId }),
+    }),
+  streamWorkflow: async (
+    workflowId: string,
+    onEvent: (event: any) => void,
+    signal?: AbortSignal
+  ): Promise<void> => {
+    const access = tokenStorage.getAccess();
+    const headers = new Headers();
+    if (access) headers.set("Authorization", `Bearer ${access}`);
+
+    const res = await fetch(`${API_BASE}/orchestration/workflows/${workflowId}/stream/`, {
+      method: "GET",
+      headers,
+      signal,
+    });
+
+    if (!res.ok) {
+      throw new Error(`Failed to stream orchestration workflow: ${res.statusText}`);
+    }
+
+    const reader = res.body?.getReader();
+    if (!reader) return;
+    const decoder = new TextDecoder();
+    let buffer = "";
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("data: ")) {
+          try {
+            const data = JSON.parse(trimmed.slice(6));
+            onEvent(data);
+          } catch {
+            // Ignore partial/non-JSON chunks
+          }
+        }
+      }
+    }
+  },
+};
+

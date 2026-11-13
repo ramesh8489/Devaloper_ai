@@ -236,3 +236,104 @@ class UsageLog(models.Model):
     class Meta:
         ordering = ["-created_at"]
 
+
+class OrchestrationWorkflow(models.Model):
+    """Multi-agent orchestration workflow run coordinated across specialist agents."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        RUNNING = "running", "Running"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="orchestration_workflows",
+    )
+    project = models.ForeignKey(
+        "projects.Project",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="orchestration_workflows",
+    )
+    title = models.CharField(max_length=200, default="Multi-Agent Orchestration")
+    project_idea = models.TextField()
+    status = models.CharField(
+        max_length=32,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    execution_mode = models.CharField(max_length=20, default="local_only")
+    current_step = models.PositiveSmallIntegerField(default=0)
+    total_steps = models.PositiveSmallIntegerField(default=10)
+    error_message = models.TextField(blank=True, default="")
+    consolidated_result = models.JSONField(default=dict, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Workflow {self.title} [{self.status}]"
+
+
+class WorkflowAgentExecution(models.Model):
+    """Individual agent execution record inside an orchestration workflow."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        RUNNING = "running", "Running"
+        COMPLETED = "completed", "Completed"
+        FAILED = "failed", "Failed"
+        SKIPPED = "skipped", "Skipped"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workflow = models.ForeignKey(
+        OrchestrationWorkflow,
+        on_delete=models.CASCADE,
+        related_name="agent_executions",
+    )
+    agent = models.ForeignKey(
+        Agent,
+        on_delete=models.PROTECT,
+        related_name="workflow_executions",
+    )
+    step_number = models.PositiveSmallIntegerField(default=1)
+    agent_role = models.CharField(max_length=80)
+    status = models.CharField(
+        max_length=32,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    input_summary = models.TextField(blank=True, default="")
+    output_data = models.JSONField(default=dict, blank=True)
+    raw_output = models.TextField(blank=True, default="")
+    duration_seconds = models.FloatField(default=0.0)
+    retry_count = models.PositiveSmallIntegerField(default=0)
+    error_details = models.TextField(blank=True, default="")
+    started_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["workflow", "step_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["workflow", "step_number"],
+                name="uniq_workflow_step",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"Step {self.step_number}: {self.agent_role} ({self.status})"
+
+

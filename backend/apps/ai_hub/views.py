@@ -14,6 +14,8 @@ from apps.ai_hub.models import (
     AgentTask,
     Conversation,
     ConversationMessage,
+    OrchestrationWorkflow,
+    WorkflowAgentExecution,
 )
 from apps.ai_hub.serializers import (
     AIModelSerializer,
@@ -25,13 +27,19 @@ from apps.ai_hub.serializers import (
     ConversationMessageSerializer,
     ConversationSerializer,
     DevelopmentPlanRequestSerializer,
+    OrchestrationWorkflowSerializer,
     RequirementsAnalysisRequestSerializer,
+    SaveWorkflowTasksRequestSerializer,
     SendChatRequestSerializer,
+    StartWorkflowRequestSerializer,
+    WorkflowAgentExecutionSerializer,
 )
 from apps.ai_hub.services import (
     analyze_requirements,
     assign_agent_task,
+    cancel_orchestration_workflow,
     create_conversation,
+    create_orchestration_workflow,
     create_provider_for_user,
     delete_conversation,
     execute_chat_message,
@@ -39,10 +47,14 @@ from apps.ai_hub.services import (
     generate_development_plan,
     get_conversation_or_404,
     get_project_context,
+    get_workflow_or_404,
     list_conversations,
+    list_orchestration_workflows,
     rename_conversation,
     run_provider_health_check,
+    save_workflow_tasks_to_project,
     stream_chat_message,
+    stream_orchestration_workflow,
     sync_registered_agents,
 )
 from apps.audit.services import log_audit_event
@@ -400,3 +412,80 @@ class AgentTaskListCreateView(APIView):
             message="Agent task registered (autonomous execution activates in Phase 3).",
             status_code=status.HTTP_201_CREATED,
         )
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 Multi-Agent Workflow Views
+# ---------------------------------------------------------------------------
+
+
+class OrchestrationWorkflowViewSet(viewsets.ViewSet):
+    permission_classes = [IsAuthenticated]
+
+    def list(self, request):
+        project_id = request.query_params.get("project_id")
+        workflows = list_orchestration_workflows(request.user, project_id=project_id)
+        return api_success(OrchestrationWorkflowSerializer(workflows, many=True).data)
+
+    def create(self, request):
+        serializer = StartWorkflowRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        workflow = create_orchestration_workflow(
+            user=request.user,
+            project_idea=data["project_idea"],
+            title=data.get("title", "Multi-Agent Orchestration"),
+            project_id=str(data["project_id"]) if data.get("project_id") else None,
+            execution_mode=data.get("execution_mode", "local_only"),
+            model_id=data.get("model_id"),
+            cloud_consent=data.get("cloud_consent", False),
+        )
+        return api_success(
+            OrchestrationWorkflowSerializer(workflow).data,
+            message="Multi-agent orchestration workflow initialized.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def retrieve(self, request, pk=None):
+        workflow = get_workflow_or_404(request.user, pk)
+        return api_success(OrchestrationWorkflowSerializer(workflow).data)
+
+    @action(detail=True, methods=["post"])
+    def cancel(self, request, pk=None):
+        workflow = cancel_orchestration_workflow(request.user, pk)
+        return api_success(
+            OrchestrationWorkflowSerializer(workflow).data,
+            message="Orchestration workflow cancelled.",
+        )
+
+    @action(detail=True, methods=["post"], url_path="save-tasks")
+    def save_tasks(self, request, pk=None):
+        serializer = SaveWorkflowTasksRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        project_id = str(serializer.validated_data["project_id"])
+
+        created_tasks = save_workflow_tasks_to_project(
+            user=request.user,
+            workflow_id=pk,
+            project_id=project_id,
+        )
+        return api_success(
+            AgentTaskSerializer(created_tasks, many=True).data,
+            message=f"Successfully persisted {len(created_tasks)} development tasks to project.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+
+class OrchestrationStreamView(APIView):
+    """Server-Sent Events (SSE) streaming endpoint for live workflow execution progress."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, pk=None):
+        generator = stream_orchestration_workflow(request.user, str(pk))
+        response = StreamingHttpResponse(generator, content_type="text/event-stream")
+        response["Cache-Control"] = "no-cache"
+        response["X-Accel-Buffering"] = "no"
+        return response
+

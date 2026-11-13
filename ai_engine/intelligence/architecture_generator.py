@@ -127,3 +127,4 @@ class ArchitectureGenerator:
                 last_error = str(exc)
 
         raise ValueError(f"Failed to generate architecture JSON after {self.max_retries + 1} attempts: {last_error}")
+

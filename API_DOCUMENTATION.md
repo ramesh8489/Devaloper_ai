@@ -88,7 +88,17 @@ Errors return:
 
 ---
 
-## 8. Multi-Agent Registry & Tasks (`/api/agents/`)
+## 8. Multi-Agent Orchestration Engine (`/api/orchestration/`)
+- `POST /api/orchestration/workflows/` — Initialize a new multi-agent orchestration workflow. Accepts `project_idea` (str), `title` (str), `project_id` (uuid, optional), `execution_mode` ("local_only" | "hybrid" | "cloud_only"), `cloud_consent` (bool). Pre-allocates all 10 specialist agent steps.
+- `GET /api/orchestration/workflows/` — List user's orchestration workflows (filterable by `?project_id=`).
+- `GET /api/orchestration/workflows/{id}/` — Retrieve workflow details, current step, agent execution records, outputs, and consolidated development blueprint.
+- `POST /api/orchestration/workflows/{id}/cancel/` — Cancel a running workflow; immediately halts downstream execution and marks pending/running steps as `skipped`.
+- `POST /api/orchestration/workflows/{id}/save-tasks/` — Persist the workflow's consolidated development tasks directly into `AgentTask` records under the project.
+- `GET /api/orchestration/workflows/{id}/stream/` — Server-Sent Events (SSE) streaming endpoint returning `text/event-stream`. Streams live step lifecycle events (`step_start`, `step_complete`, `step_failed`, `workflow_complete`, `workflow_cancelled`).
+
+---
+
+## 9. Multi-Agent Registry & Tasks (`/api/agents/`)
 - `GET /api/agents/` — List the 10 registered specialist agents.
 - `GET /api/agents/tasks/` — List tasks for user's projects (`?project_id=`).
 - `POST /api/agents/tasks/` — Register an agent task on an owned project.

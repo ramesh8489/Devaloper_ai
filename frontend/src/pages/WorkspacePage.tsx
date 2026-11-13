@@ -20,6 +20,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { CodeEditorPanel } from "../components/Editor/CodeEditorPanel";
+import { MultiAgentOrchestratorView } from "../components/Orchestration/MultiAgentOrchestratorView";
 import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi, workspaceApi } from "../services/apiClient";
 import type {
@@ -48,7 +49,7 @@ export const WorkspacePage: React.FC = () => {
 
   // Tabs
   const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution">("terminal");
-  const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "agents">("chat");
+  const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "orchestrator" | "agents">("chat");
 
   // Context selection states
   const [includeContext, setIncludeContext] = useState<boolean>(true);
@@ -624,6 +625,13 @@ export const WorkspacePage: React.FC = () => {
             </button>
             <button
               type="button"
+              className={`btn ${rightTab === "orchestrator" ? "btn-primary" : "btn-outline-secondary"}`}
+              onClick={() => setRightTab("orchestrator")}
+            >
+              <Bot size={13} className="me-1 text-info" /> Multi-Agent
+            </button>
+            <button
+              type="button"
               className={`btn ${rightTab === "agents" ? "btn-primary" : "btn-outline-secondary"}`}
               onClick={() => setRightTab("agents")}
             >
@@ -1041,7 +1049,18 @@ export const WorkspacePage: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 3: Registered Agent Tasks */}
+          {/* TAB 3: Multi-Agent Autonomous Orchestrator */}
+          {rightTab === "orchestrator" && (
+            <div className="flex-grow-1 overflow-auto pe-1" style={{ maxHeight: 600 }}>
+              <MultiAgentOrchestratorView
+                projectId={activeId}
+                defaultIdea={workspace?.project.description || ""}
+                onTasksSaved={loadWorkspace}
+              />
+            </div>
+          )}
+
+          {/* TAB 4: Registered Agent Tasks */}
           {rightTab === "agents" && (
             <div className="d-flex flex-column gap-2 small overflow-auto pe-1" style={{ maxHeight: 520 }}>
               {workspace?.agent_tasks.length === 0 ? (

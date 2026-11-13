@@ -483,3 +483,4 @@ def test_live_ollama_connectivity_and_generation():
     chunks = list(provider.generate_stream(stream_req))
     assert len(chunks) >= 1
     assert any(c.done for c in chunks)
+

@@ -100,9 +100,54 @@ To ensure smooth operation on development machines with 8 GB RAM and dual-core C
 
 ---
 
-## 5. Phase Separation
+## 5. Multi-Agent Orchestration Pipeline (Phase 3)
+
+The `MultiAgentOrchestrationEngine` coordinates the 10 specialist agents through a controlled sequential workflow:
+
+```text
+[ Project Idea ]
+       │
+       ▼
+[ Step 1: Project Manager ] ──> Scope & Feasibility
+       │
+       ▼
+[ Step 2: Requirements Analyst ] ──> Functional & Non-Functional Specs
+       │
+       ▼
+[ Step 3: System Architect ] ──> Modular Topology & Tech Stack
+       │
+       ├─────────────────────────┬─────────────────────────┐
+       ▼                         ▼                         ▼
+[ Step 4: Frontend Dev ]  [ Step 5: Backend Dev ]   [ Step 6: Database Architect ]
+ (Pages, Components)       (REST APIs, Services)     (Schema, Entities, Indexes)
+       │                         │                         │
+       └─────────────────────────┼─────────────────────────┘
+                                 ▼
+                     [ Step 7: Security Analyst ] ──> Threat Model & OWASP Defenses
+                                 │
+                                 ▼
+                     [ Step 8: DevOps Engineer ] ──> Containerization & CI/CD
+                                 │
+                                 ▼
+                     [ Step 9: QA Engineer ] ──> Test Matrix & Acceptance Checks
+                                 │
+                                 ▼
+                     [ Step 10: Code Reviewer ] ──> Technical Audit & Sign-Off
+                                 │
+                                 ▼
+             [ Project Manager: Consolidated Blueprint ]
+                                 │
+                                 ▼
+                   [ Save Tasks to Project: AgentTask ]
+```
+
+---
+
+## 6. Phase Separation
 
 - **Phase 1 (Completed)**: Foundation platform, authentication, normalized database models, REST API, `ai_engine` interfaces, 10 agent definitions, Monaco IDE workspace UI, security controls, and unit test suite.
 - **Phase 2 (Completed)**: Real local Ollama provider integration (`qwen2.5-coder:1.5b`), hybrid execution mode routing, persistent conversations, real-time SSE streaming, bounded context engine, structured intelligence engines (Requirements, Architecture, Planning with direct DB persistence), and upgraded React developer workspace.
-- **Phase 3 (Next)**: Autonomous LangGraph multi-agent execution loop, automated code synthesis, diff generation, human approval gates, and file modification engine.
-- **Phase 4**: Docker execution sandboxing, live terminal command runner, automated test runner, and debugger feedback loop.
+- **Phase 3 (Completed)**: Autonomous Multi-Agent Orchestration Engine coordinating the 10 specialist agents, sequential CPU-safe execution, structured Pydantic contracts, SSE progress streaming, cancellation, output inspector, and direct `AgentTask` DB persistence.
+- **Phase 4 (Next)**: Autonomous File Synthesis, Diff Generation, Human Approval Modals, and Workspace File Modification Engine.
+- **Phase 5**: Docker execution sandboxing, live terminal command runner, and environment isolation.
+- **Phase 6**: Automated testing, linting runner, and iterative debugger feedback loop.

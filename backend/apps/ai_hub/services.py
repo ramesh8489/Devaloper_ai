@@ -36,6 +36,11 @@ from ai_engine.intelligence.requirements_analyzer import (
     ProjectRequirementsDoc,
     RequirementsAnalyzer,
 )
+from ai_engine.orchestration import (
+    ORCHESTRATION_STEPS,
+    ConsolidatedWorkflowResult,
+    MultiAgentOrchestrationEngine,
+)
 from ai_engine.orchestration.orchestrator import AgentOrchestrator
 from ai_engine.providers.base import (
     AIExecutionMode,
@@ -56,7 +61,9 @@ from apps.ai_hub.models import (
     AgentTask,
     Conversation,
     ConversationMessage,
+    OrchestrationWorkflow,
     UsageLog,
+    WorkflowAgentExecution,
 )
 from apps.audit.services import log_audit_event
 from apps.projects.models import Project, ProjectFile
@@ -832,3 +839,310 @@ def assign_agent_task(
         metadata=tracked.result.metadata if tracked.result else {},
     )
     return task
+
+
+# ---------------------------------------------------------------------------
+# Phase 3 Multi-Agent Workflow Orchestration
+# ---------------------------------------------------------------------------
+
+
+def create_orchestration_workflow(
+    *,
+    user,
+    project_idea: str,
+    title: str = "Multi-Agent Orchestration",
+    project_id: str | None = None,
+    execution_mode: str = "local_only",
+    model_id: str | None = None,
+    cloud_consent: bool = False,
+) -> OrchestrationWorkflow:
+    """Create a new orchestration workflow and pre-allocate the 10 specialist agent steps."""
+    project = None
+    if project_id:
+        project = get_object_or_404(Project, id=project_id, owner=user)
+
+    sync_registered_agents()
+    agent_map = {agent.agent_key: agent for agent in Agent.objects.filter(is_active=True)}
+
+    workflow = OrchestrationWorkflow.objects.create(
+        owner=user,
+        project=project,
+        title=title.strip() or "Multi-Agent Orchestration",
+        project_idea=project_idea.strip(),
+        status=OrchestrationWorkflow.Status.PENDING,
+        execution_mode=execution_mode,
+        total_steps=len(ORCHESTRATION_STEPS),
+    )
+
+    for step in ORCHESTRATION_STEPS:
+        agent_obj = agent_map.get(step["agent_key"])
+        if not agent_obj:
+            agent_obj = Agent.objects.filter(role=step["agent_role"]).first()
+        if not agent_obj:
+            agent_obj = Agent.objects.first()
+
+        WorkflowAgentExecution.objects.create(
+            workflow=workflow,
+            agent=agent_obj,
+            step_number=step["step_number"],
+            agent_role=step["agent_role"],
+            status=WorkflowAgentExecution.Status.PENDING,
+            input_summary=step["title"],
+        )
+
+    log_audit_event(
+        action="ai.multi_agent_workflow_created",
+        resource_type="OrchestrationWorkflow",
+        resource_id=str(workflow.id),
+        actor=user,
+        details={"project_id": str(project.id) if project else None, "title": workflow.title},
+    )
+    return workflow
+
+
+def get_workflow_or_404(user, workflow_id: str) -> OrchestrationWorkflow:
+    """Retrieve an orchestration workflow with strict user ownership isolation."""
+    workflow = get_object_or_404(OrchestrationWorkflow, id=workflow_id)
+    if workflow.owner != user:
+        raise PermissionDenied("You do not have permission to access this workflow.")
+    return workflow
+
+
+def list_orchestration_workflows(user, project_id: str | None = None):
+    qs = OrchestrationWorkflow.objects.filter(owner=user).prefetch_related("agent_executions")
+    if project_id:
+        qs = qs.filter(project_id=project_id)
+    return qs
+
+
+def cancel_orchestration_workflow(user, workflow_id: str) -> OrchestrationWorkflow:
+    workflow = get_workflow_or_404(user, workflow_id)
+    if workflow.status in (OrchestrationWorkflow.Status.COMPLETED, OrchestrationWorkflow.Status.FAILED):
+        return workflow
+
+    workflow.status = OrchestrationWorkflow.Status.CANCELLED
+    workflow.save(update_fields=["status", "updated_at"])
+
+    # Mark remaining pending/running executions as skipped
+    workflow.agent_executions.filter(
+        status__in=[WorkflowAgentExecution.Status.PENDING, WorkflowAgentExecution.Status.RUNNING]
+    ).update(status=WorkflowAgentExecution.Status.SKIPPED)
+
+    log_audit_event(
+        action="ai.multi_agent_workflow_cancelled",
+        resource_type="OrchestrationWorkflow",
+        resource_id=str(workflow.id),
+        actor=user,
+        details={"workflow_id": str(workflow.id)},
+    )
+    return workflow
+
+
+def stream_orchestration_workflow(user, workflow_id: str) -> Iterator[str]:
+    """Execute the multi-agent orchestration workflow sequentially and stream SSE events."""
+    workflow = get_workflow_or_404(user, workflow_id)
+
+    if workflow.status in (OrchestrationWorkflow.Status.COMPLETED, OrchestrationWorkflow.Status.CANCELLED):
+        yield f"data: {json.dumps({'type': 'already_finished', 'status': workflow.status, 'consolidated_result': workflow.consolidated_result})}\n\n"
+        return
+
+    router, candidates, exec_mode = build_user_model_router(
+        user=user,
+        preferred_provider_id=None,
+        preferred_model_id=None,
+        project=workflow.project,
+    )
+    pref_model = getattr(settings, "OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:1.5b")
+
+    engine = MultiAgentOrchestrationEngine(
+        router=router,
+        execution_mode=exec_mode,
+        preferred_model_id=pref_model,
+        cloud_code_consent=False,
+        max_context_chars=3500,
+    )
+
+    workflow.status = OrchestrationWorkflow.Status.RUNNING
+    workflow.started_at = timezone.now()
+    workflow.save(update_fields=["status", "started_at", "updated_at"])
+
+    yield f"data: {json.dumps({'type': 'workflow_start', 'workflow_id': str(workflow.id), 'title': workflow.title, 'total_steps': workflow.total_steps, 'execution_mode': str(exec_mode.value)})}\n\n"
+
+    step_outputs: dict[str, Any] = {}
+
+    for existing_exec in workflow.agent_executions.filter(status=WorkflowAgentExecution.Status.COMPLETED):
+        step_outputs[existing_exec.agent_role] = existing_exec.output_data
+
+    def is_cancelled() -> bool:
+        wf = OrchestrationWorkflow.objects.filter(id=workflow.id).only("status").first()
+        return bool(wf and wf.status == OrchestrationWorkflow.Status.CANCELLED)
+
+    try:
+        for step_idx in range(1, workflow.total_steps + 1):
+            if is_cancelled():
+                yield f"data: {json.dumps({'type': 'workflow_cancelled', 'workflow_id': str(workflow.id)})}\n\n"
+                return
+
+            step_meta = ORCHESTRATION_STEPS[step_idx - 1]
+            role = step_meta["agent_role"]
+            title = step_meta["title"]
+            step_record = workflow.agent_executions.filter(step_number=step_idx).first()
+
+            if step_record and step_record.status == WorkflowAgentExecution.Status.COMPLETED and step_record.output_data:
+                yield f"data: {json.dumps({'type': 'step_skipped_already_completed', 'step_number': step_idx, 'role': role, 'title': title, 'output_data': step_record.output_data})}\n\n"
+                continue
+
+            if step_record:
+                step_record.status = WorkflowAgentExecution.Status.RUNNING
+                step_record.started_at = timezone.now()
+                step_record.save(update_fields=["status", "started_at"])
+
+            workflow.current_step = step_idx
+            workflow.save(update_fields=["current_step", "updated_at"])
+
+            agent_name = step_record.agent.name if step_record else role.replace("_", " ").title()
+            yield f"data: {json.dumps({'type': 'step_start', 'step_number': step_idx, 'role': role, 'title': title, 'agent_name': agent_name})}\n\n"
+
+            step_res = engine.execute_agent_step(
+                step_number=step_idx,
+                project_idea=workflow.project_idea,
+                upstream_outputs=step_outputs,
+                is_cancelled=is_cancelled,
+            )
+
+            if step_res.get("status") == "completed":
+                step_outputs[role] = step_res["output_data"]
+                if step_record:
+                    step_record.status = WorkflowAgentExecution.Status.COMPLETED
+                    step_record.output_data = step_res["output_data"]
+                    step_record.raw_output = step_res.get("raw_output", "")
+                    step_record.duration_seconds = step_res.get("duration_seconds", 0.0)
+                    step_record.retry_count = step_res.get("retry_count", 0)
+                    step_record.completed_at = timezone.now()
+                    step_record.save()
+
+                yield f"data: {json.dumps({'type': 'step_complete', 'step_number': step_idx, 'role': role, 'title': title, 'duration_seconds': step_res.get('duration_seconds', 0.0), 'output_data': step_res['output_data']})}\n\n"
+            else:
+                err = step_res.get("error_details", "Agent step execution failed")
+                if step_record:
+                    step_record.status = WorkflowAgentExecution.Status.FAILED
+                    step_record.error_details = err
+                    step_record.completed_at = timezone.now()
+                    step_record.save()
+
+                workflow.status = OrchestrationWorkflow.Status.FAILED
+                workflow.error_message = f"Step {step_idx} ({role}) failed: {err}"
+                workflow.save(update_fields=["status", "error_message", "updated_at"])
+
+                yield f"data: {json.dumps({'type': 'step_failed', 'step_number': step_idx, 'role': role, 'error': err})}\n\n"
+                yield f"data: {json.dumps({'type': 'workflow_failed', 'workflow_id': str(workflow.id), 'error': err})}\n\n"
+                return
+
+        # Consolidate all 10 outputs into final development plan
+        consolidated = engine.consolidate_results(
+            workflow_id=str(workflow.id),
+            project_idea=workflow.project_idea,
+            step_outputs=step_outputs,
+        )
+
+        workflow.status = OrchestrationWorkflow.Status.COMPLETED
+        workflow.completed_at = timezone.now()
+        workflow.consolidated_result = consolidated.model_dump()
+        workflow.save(update_fields=["status", "completed_at", "consolidated_result", "updated_at"])
+
+        log_audit_event(
+            action="ai.multi_agent_orchestration_complete",
+            resource_type="OrchestrationWorkflow",
+            resource_id=str(workflow.id),
+            actor=user,
+            details={
+                "title": workflow.title,
+                "total_steps": workflow.total_steps,
+                "tasks_count": len(consolidated.ordered_development_tasks),
+            },
+        )
+
+        yield f"data: {json.dumps({'type': 'workflow_complete', 'workflow_id': str(workflow.id), 'status': 'completed', 'consolidated_result': workflow.consolidated_result})}\n\n"
+
+    except InterruptedError:
+        workflow.status = OrchestrationWorkflow.Status.CANCELLED
+        workflow.save(update_fields=["status", "updated_at"])
+        yield f"data: {json.dumps({'type': 'workflow_cancelled', 'workflow_id': str(workflow.id)})}\n\n"
+    except Exception as exc:
+        workflow.status = OrchestrationWorkflow.Status.FAILED
+        workflow.error_message = str(exc)
+        workflow.save(update_fields=["status", "error_message", "updated_at"])
+        yield f"data: {json.dumps({'type': 'workflow_failed', 'workflow_id': str(workflow.id), 'error': str(exc)})}\n\n"
+
+
+def save_workflow_tasks_to_project(*, user, workflow_id: str, project_id: str) -> list[AgentTask]:
+    """Persist generated development tasks from workflow consolidation to project AgentTasks."""
+    workflow = get_workflow_or_404(user, workflow_id)
+    project = get_object_or_404(Project, id=project_id, owner=user)
+
+    consolidated = workflow.consolidated_result or {}
+    tasks_data = consolidated.get("ordered_development_tasks", [])
+    if not tasks_data:
+        raise ValidationError("Workflow has not generated development tasks yet.")
+
+    sync_registered_agents()
+    planner_agent = Agent.objects.filter(agent_key="agent.planner").first() or Agent.objects.first()
+    database_agent = Agent.objects.filter(agent_key="agent.database").first() or planner_agent
+    backend_agent = Agent.objects.filter(agent_key="agent.backend_dev").first() or planner_agent
+    frontend_agent = Agent.objects.filter(agent_key="agent.frontend_dev").first() or planner_agent
+    tester_agent = Agent.objects.filter(agent_key="agent.tester").first() or planner_agent
+    devops_agent = Agent.objects.filter(agent_key="agent.devops").first() or planner_agent
+
+    created_tasks: list[AgentTask] = []
+    with transaction.atomic():
+        for item in tasks_data:
+            title = item.get("task_title", "Engineering Task")
+            desc = item.get("description", "")
+            
+            # Map to most relevant agent
+            lower_title = (title + " " + desc).lower()
+            if "database" in lower_title or "model" in lower_title or "migration" in lower_title:
+                assigned_agent = database_agent
+            elif "frontend" in lower_title or "ui" in lower_title or "component" in lower_title:
+                assigned_agent = frontend_agent
+            elif "test" in lower_title or "qa" in lower_title or "acceptance" in lower_title:
+                assigned_agent = tester_agent
+            elif "docker" in lower_title or "devops" in lower_title or "ci/cd" in lower_title:
+                assigned_agent = devops_agent
+            elif "backend" in lower_title or "api" in lower_title or "endpoint" in lower_title or "service" in lower_title:
+                assigned_agent = backend_agent
+            else:
+                assigned_agent = planner_agent
+
+            task = AgentTask.objects.create(
+                project=project,
+                agent=assigned_agent,
+                assigned_by=user,
+                title=f"[{item.get('task_id', 'TASK')}] {title}",
+                instructions=desc,
+                status=AgentTask.Status.QUEUED,
+                input_context={
+                    "workflow_id": str(workflow.id),
+                    "priority": item.get("priority", "medium"),
+                    "complexity": item.get("complexity", "medium"),
+                    "dependencies": item.get("dependencies", []),
+                    "expected_output": item.get("expected_output", ""),
+                },
+                output_summary=f"Expected: {item.get('expected_output', '')}",
+                metadata={
+                    "acceptance_criteria": item.get("acceptance_criteria", []),
+                    "verification_steps": item.get("verification_steps", []),
+                    "origin": "multi_agent_orchestration",
+                },
+            )
+            created_tasks.append(task)
+
+    log_audit_event(
+        action="ai.workflow_tasks_saved",
+        resource_type="Project",
+        resource_id=str(project.id),
+        actor=user,
+        details={"workflow_id": str(workflow.id), "tasks_saved": len(created_tasks)},
+    )
+    return created_tasks
+

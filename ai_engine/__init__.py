@@ -22,6 +22,11 @@ from ai_engine.intelligence.requirements_analyzer import (
     RequirementsAnalyzer,
     extract_json_object,
 )
+from ai_engine.orchestration import (
+    ORCHESTRATION_STEPS,
+    ConsolidatedWorkflowResult,
+    MultiAgentOrchestrationEngine,
+)
 from ai_engine.providers.base import (
     AIExecutionMode,
     BaseLLMProvider,
@@ -59,7 +64,9 @@ __all__ = [
     "HealthCheckResult",
     "ModelInfo",
     "ModelRouter",
+    "MultiAgentOrchestrationEngine",
     "OllamaProvider",
+    "ORCHESTRATION_STEPS",
     "PlanTaskItem",
     "ProjectArchitectureDoc",
     "ProjectContextEngine",
