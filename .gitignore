@@ -28,6 +28,7 @@ dist-ssr/
 *.local
 playwright-report/
 test-results/
+*.tsbuildinfo
 
 # Rust / Tauri
 target/
@@ -38,4 +39,7 @@ desktop/src-tauri/target/
 .idea/
 .DS_Store
 Thumbs.db
+
+# DevForge Managed Workspaces
+workspaces/
 

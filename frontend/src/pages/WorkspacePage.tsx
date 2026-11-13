@@ -23,6 +23,7 @@ import {
 import { CodeEditorPanel } from "../components/Editor/CodeEditorPanel";
 import { CodeGenerationWorkspaceView } from "../components/CodeGen/CodeGenerationWorkspaceView";
 import { MultiAgentOrchestratorView } from "../components/Orchestration/MultiAgentOrchestratorView";
+import { ExecutionConsole } from "../components/Execution/ExecutionConsole";
 import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi, workspaceApi } from "../services/apiClient";
 import type {
@@ -567,41 +568,31 @@ export const WorkspacePage: React.FC = () => {
                 className={`btn ${bottomTab === "execution" ? "btn-primary" : "btn-outline-secondary"}`}
                 onClick={() => setBottomTab("execution")}
               >
-                <Play size={13} className="me-1" /> Execution Status
+                <Play size={13} className="me-1" /> Docker Sandbox
               </button>
             </div>
 
-            {bottomTab === "terminal" && (
-              <div className="p-2 rounded bg-dark border border-secondary-subtle df-mono small text-secondary">
-                <div>$ devforge workspace inspect --project {workspace?.project.slug}</div>
-                <div className="text-info">
-                  [Phase 2] Real local Ollama brain active (`qwen2.5-coder:1.5b`). Sandboxed container execution connects in Phase 3/4.
-                </div>
+            {bottomTab === "terminal" && activeId && (
+              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 340 }}>
+                <ExecutionConsole
+                  projectId={activeId}
+                  projectFiles={workspace?.files || []}
+                />
               </div>
             )}
 
             {bottomTab === "preview" && (
               <div className="p-3 rounded bg-dark border border-secondary-subtle small text-secondary">
-                Live Preview panel ready. Container preview streaming activates in Phase 3/4.
+                Live Preview panel ready. Isolated container preview streaming activates in subsequent phases.
               </div>
             )}
 
-            {bottomTab === "execution" && (
-              <div className="small text-secondary">
-                {workspace?.executions.length === 0 ? (
-                  <div>
-                    No execution runs yet. Policy: non-privileged Docker container, network=none,{" "}
-                    {String(workspace?.workspace_policy.sandbox_policy?.memory_limit_mb ?? 512)}MB RAM limit,
-                    explicit command approval required.
-                  </div>
-                ) : (
-                  workspace?.executions.map((ex) => (
-                    <div key={ex.id} className="d-flex justify-content-between py-1 border-bottom border-secondary-subtle">
-                      <span className="df-mono">{ex.command}</span>
-                      <span className="badge text-bg-secondary">{ex.status}</span>
-                    </div>
-                  ))
-                )}
+            {bottomTab === "execution" && activeId && (
+              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 340 }}>
+                <ExecutionConsole
+                  projectId={activeId}
+                  projectFiles={workspace?.files || []}
+                />
               </div>
             )}
           </div>

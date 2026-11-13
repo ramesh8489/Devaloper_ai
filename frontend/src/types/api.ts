@@ -450,4 +450,58 @@ export interface FileDiffSummary {
   validation_errors: string[];
 }
 
+// Phase 5 Secure Docker Container Execution Interfaces
+export interface DockerDaemonStatus {
+  is_available: boolean;
+  server_version: string;
+  api_version: string;
+  os_type: string;
+  is_linux: boolean;
+  containers_running: number;
+  images_count: number;
+  error_detail: string;
+}
+
+export interface RuntimeSpec {
+  id: string;
+  display_name: string;
+  image: string;
+  default_command_prefix: string[];
+  allowed_extensions: string[];
+  description: string;
+}
+
+export interface ExecutionDetail {
+  id: string;
+  project: string;
+  project_name?: string;
+  environment: string;
+  runtime: string;
+  entry_file: string;
+  command: string;
+  status: "pending" | "approved" | "running" | "succeeded" | "failed" | "cancelled" | "timeout" | "blocked";
+  requires_approval: boolean;
+  container_id: string;
+  is_timeout: boolean;
+  error_message: string;
+  stdout: string;
+  stderr: string;
+  exit_code: number | null;
+  duration_ms: number | null;
+  resource_limits: Record<string, any>;
+  started_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateExecutionRequest {
+  project_id: string;
+  runtime?: string;
+  entry_file: string;
+  command_args?: string[];
+  timeout_seconds?: number;
+}
+
+
 

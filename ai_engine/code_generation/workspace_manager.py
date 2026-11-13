@@ -6,6 +6,7 @@ import hashlib
 import os
 import posixpath
 import re
+import shutil
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -135,6 +136,15 @@ class WorkspaceManager:
         self.root = (workspace_root or get_default_workspace_root()).resolve()
         self.project_dir = (self.root / self.project_id).resolve()
         self.project_dir.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def project_root(self) -> Path:
+        """Alias for project_dir for execution and sandbox modules."""
+        return self.project_dir
+
+    def write_file(self, relative_path: str, content: str) -> str:
+        """Convenience alias for write_file_atomic."""
+        return self.write_file_atomic(relative_path, content)
 
     def sanitize_and_resolve_path(self, relative_path: str, *, allow_secret: bool = False) -> Path:
         """
@@ -309,3 +319,8 @@ class WorkspaceManager:
                 except Exception:
                     continue
         return scanned
+
+    def delete_workspace(self) -> None:
+        """Removes the project workspace directory and all contained files."""
+        if self.project_dir.exists():
+            shutil.rmtree(self.project_dir, ignore_errors=True)

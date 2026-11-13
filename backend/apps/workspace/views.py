@@ -13,9 +13,21 @@ from apps.projects.serializers import (
     ProjectSerializer,
 )
 from apps.workspace.models import Execution
-from apps.workspace.serializers import ExecutionSerializer
-from apps.workspace.services import build_phase1_docker_policy, sanitize_workspace_relative_path
-from config.responses import api_success
+from apps.workspace.serializers import (
+    CreateExecutionRequestSerializer,
+    DockerStatusSerializer,
+    ExecutionSerializer,
+)
+from apps.workspace.services import (
+    build_phase1_docker_policy,
+    cancel_sandboxed_execution,
+    cleanup_stale_containers,
+    get_docker_status,
+    list_execution_runtimes,
+    sanitize_workspace_relative_path,
+    trigger_sandboxed_execution,
+)
+from config.responses import api_error, api_success
 
 
 class WorkspaceDetailView(APIView):
@@ -118,7 +130,30 @@ class WorkspaceFilesView(APIView):
         )
 
 
+class DockerStatusView(APIView):
+    """Returns verified Docker connectivity and platform status."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        force_refresh = request.query_params.get("refresh", "false").lower() == "true"
+        status_data = get_docker_status(force_refresh=force_refresh)
+        return api_success(DockerStatusSerializer(status_data).data)
+
+
+class RuntimeListView(APIView):
+    """Returns allowlisted container runtimes for code execution."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        runtimes = list_execution_runtimes()
+        return api_success(runtimes)
+
+
 class ExecutionListView(APIView):
+    """Lists previous executions or triggers a new sandboxed execution."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -128,8 +163,38 @@ class ExecutionListView(APIView):
             qs = qs.filter(project_id=project_id)
         return api_success(ExecutionSerializer(qs[:50], many=True).data)
 
+    def post(self, request):
+        serializer = CreateExecutionRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        project = get_object_or_404(Project, id=data["project_id"], owner=request.user)
+
+        try:
+            execution = trigger_sandboxed_execution(
+                project=project,
+                user=request.user,
+                runtime=data.get("runtime", "python3"),
+                entry_file=data["entry_file"],
+                command_args=data.get("command_args", []),
+                timeout_seconds=data.get("timeout_seconds", 30),
+                request=request,
+            )
+            return api_success(
+                ExecutionSerializer(execution).data,
+                message="Execution finished.",
+                status_code=status.HTTP_201_CREATED,
+            )
+        except Exception as exc:
+            return api_error(
+                message=f"Execution error: {exc}",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
 
 class ExecutionDetailView(APIView):
+    """Retrieves full details and output logs of an execution."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request, execution_id):
@@ -140,3 +205,36 @@ class ExecutionDetailView(APIView):
         )
         return api_success(ExecutionSerializer(execution).data)
 
+
+class ExecutionCancelView(APIView):
+    """Cancels an in-flight execution container."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, execution_id):
+        execution = get_object_or_404(
+            Execution.objects.select_related("project"),
+            id=execution_id,
+            project__owner=request.user,
+        )
+        if execution.status not in (Execution.Status.RUNNING, Execution.Status.PENDING):
+            return api_error(
+                message=f"Execution is in '{execution.status}' state and cannot be cancelled.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+
+        cancel_sandboxed_execution(execution, user=request.user, request=request)
+        return api_success(
+            ExecutionSerializer(execution).data,
+            message="Execution successfully cancelled.",
+        )
+
+
+class ExecutionCleanupView(APIView):
+    """Cleans up any orphaned DevForge containers."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        cleaned = cleanup_stale_containers()
+        return api_success({"cleaned_containers": cleaned}, message=f"Cleaned up {cleaned} container(s).")

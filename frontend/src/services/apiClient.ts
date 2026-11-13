@@ -10,9 +10,12 @@ import type {
   Conversation,
   ConversationMessage,
   CreateCodeGenSessionRequest,
+  CreateExecutionRequest,
   DashboardSummary,
   DevelopmentPlanDoc,
+  DockerDaemonStatus,
   Execution,
+  ExecutionDetail,
   FileChangeApproval,
   FileDiffSummary,
   OrchestrationWorkflow,
@@ -20,6 +23,7 @@ import type {
   ProjectArchitectureDoc,
   ProjectFile,
   ProjectRequirementsDoc,
+  RuntimeSpec,
   User,
   WorkspaceDetail,
 } from "../types/api";
@@ -475,6 +479,36 @@ export const codegenApi = {
   discardSession: (sessionId: string) =>
     request<{ id: string; status: string }>(`/codegen/sessions/${sessionId}/`, {
       method: "DELETE",
+    }),
+};
+
+export const executionApi = {
+  getDockerStatus: (refresh = false) =>
+    request<DockerDaemonStatus>(`/executions/docker/status/?refresh=${refresh}`),
+
+  getRuntimes: () =>
+    request<RuntimeSpec[]>("/executions/runtimes/"),
+
+  getExecutions: (projectId?: string) =>
+    request<ExecutionDetail[]>(`/executions/${projectId ? `?project_id=${projectId}` : ""}`),
+
+  getExecution: (executionId: string) =>
+    request<ExecutionDetail>(`/executions/${executionId}/`),
+
+  createExecution: (data: CreateExecutionRequest) =>
+    request<ExecutionDetail>("/executions/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  cancelExecution: (executionId: string) =>
+    request<ExecutionDetail>(`/executions/${executionId}/cancel/`, {
+      method: "POST",
+    }),
+
+  cleanupContainers: () =>
+    request<{ cleaned_containers: number }>("/executions/cleanup/", {
+      method: "POST",
     }),
 };
 
