@@ -1,0 +1,41 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Django / Database
+*.sqlite3
+*.sqlite3-journal
+db.sqlite3
+staticfiles/
+media/
+.env
+.env.local
+
+# Node / Frontend
+node_modules/
+dist/
+dist-ssr/
+*.local
+playwright-report/
+test-results/
+
+# Rust / Tauri
+target/
+desktop/src-tauri/target/
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+

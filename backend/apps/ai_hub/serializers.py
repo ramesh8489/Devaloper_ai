@@ -1,0 +1,118 @@
+from rest_framework import serializers
+
+from apps.ai_hub.models import AIModel, AIProvider, Agent, AgentTask
+
+
+class AIProviderSerializer(serializers.ModelSerializer):
+    api_key = serializers.CharField(write_only=True, required=False, allow_blank=True)
+    has_api_key = serializers.BooleanField(read_only=True)
+
+    class Meta:
+        model = AIProvider
+        fields = (
+            "id",
+            "name",
+            "provider_type",
+            "base_url",
+            "api_key",
+            "has_api_key",
+            "is_local",
+            "is_active",
+            "cloud_code_consent",
+            "timeout_seconds",
+            "max_retries",
+            "last_health_status",
+            "last_health_detail",
+            "last_checked_at",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "is_local",
+            "has_api_key",
+            "last_health_status",
+            "last_health_detail",
+            "last_checked_at",
+            "created_at",
+            "updated_at",
+        )
+
+    def validate(self, attrs):
+        provider_type = attrs.get("provider_type", getattr(self.instance, "provider_type", AIProvider.ProviderType.OLLAMA))
+        base_url = attrs.get("base_url", getattr(self.instance, "base_url", ""))
+        if provider_type == AIProvider.ProviderType.OLLAMA and not base_url:
+            attrs["base_url"] = "http://localhost:11434"
+        elif provider_type != AIProvider.ProviderType.OLLAMA and not base_url:
+            raise serializers.ValidationError({"base_url": "Base URL is required for cloud providers."})
+        return attrs
+
+
+class AIModelSerializer(serializers.ModelSerializer):
+    provider_name = serializers.CharField(source="provider.name", read_only=True)
+    provider_type = serializers.CharField(source="provider.provider_type", read_only=True)
+    is_local = serializers.BooleanField(source="provider.is_local", read_only=True)
+
+    class Meta:
+        model = AIModel
+        fields = (
+            "id",
+            "provider",
+            "provider_name",
+            "provider_type",
+            "is_local",
+            "model_id",
+            "display_name",
+            "context_window",
+            "supports_tools",
+            "is_default",
+            "is_available",
+            "metadata",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "created_at", "updated_at")
+
+
+class AgentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Agent
+        fields = (
+            "id",
+            "agent_key",
+            "name",
+            "role",
+            "description",
+            "allowed_tools",
+            "permission_config",
+            "is_active",
+            "created_at",
+            "updated_at",
+        )
+
+
+class AgentTaskSerializer(serializers.ModelSerializer):
+    agent_name = serializers.CharField(source="agent.name", read_only=True)
+    agent_key = serializers.CharField(source="agent.agent_key", read_only=True)
+    project_name = serializers.CharField(source="project.name", read_only=True)
+
+    class Meta:
+        model = AgentTask
+        fields = (
+            "id",
+            "project",
+            "project_name",
+            "agent",
+            "agent_key",
+            "agent_name",
+            "title",
+            "instructions",
+            "status",
+            "input_context",
+            "output_summary",
+            "metadata",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "status", "output_summary", "metadata", "created_at", "updated_at")
+

@@ -1,0 +1,109 @@
+:root {
+  --df-bg: #090d16;
+  --df-surface: #111827;
+  --df-surface-elevated: #161f33;
+  --df-border: #1f2a3d;
+  --df-text: #e5e7eb;
+  --df-muted: #94a3b8;
+  --df-accent: #38bdf8;
+  --df-accent-strong: #6366f1;
+  --df-success: #22c55e;
+  --df-warning: #f59e0b;
+  --df-danger: #ef4444;
+}
+
+body {
+  background-color: var(--df-bg);
+  color: var(--df-text);
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.df-shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.df-sidebar {
+  width: 248px;
+  flex-shrink: 0;
+  background: var(--df-surface);
+  border-right: 1px solid var(--df-border);
+  display: flex;
+  flex-direction: column;
+}
+
+.df-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: 0.5rem;
+  color: var(--df-muted);
+  text-decoration: none;
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.df-nav-link:hover {
+  background: rgba(56, 189, 248, 0.08);
+  color: var(--df-text);
+}
+
+.df-nav-link.active {
+  background: linear-gradient(90deg, rgba(99, 102, 241, 0.22), rgba(56, 189, 248, 0.12));
+  color: #ffffff;
+  border: 1px solid rgba(99, 102, 241, 0.35);
+}
+
+.df-topbar {
+  height: 60px;
+  background: rgba(17, 24, 39, 0.9);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--df-border);
+}
+
+.df-card {
+  background: var(--df-surface);
+  border: 1px solid var(--df-border);
+  border-radius: 0.75rem;
+  transition: border-color 0.18s ease;
+}
+
+.df-card:hover {
+  border-color: #2c3c58;
+}
+
+.df-kpi-value {
+  font-size: 1.75rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.df-mono {
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+}
+
+.df-badge-phase {
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(99, 102, 241, 0.18);
+  color: #a5b4fc;
+  border: 1px solid rgba(99, 102, 241, 0.35);
+}
+
+.df-ide-grid {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr) 340px;
+  gap: 0.75rem;
+  min-height: calc(100vh - 150px);
+}
+
+@media (max-width: 1199px) {
+  .df-ide-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
