@@ -359,3 +359,95 @@ export interface OrchestrationWorkflow {
   updated_at: string;
 }
 
+export interface GeneratedFileRecord {
+  id: string;
+  path: string;
+  operation: "create" | "modify";
+  language: string;
+  original_content: string;
+  generated_content: string;
+  original_hash: string;
+  generated_hash: string;
+  diff_content: string;
+  added_lines: number;
+  removed_lines: number;
+  is_valid: boolean;
+  validation_errors: string[];
+  status: "pending" | "generated" | "applied" | "failed";
+  created_at: string;
+}
+
+export interface FileChangeApproval {
+  id: string;
+  session_id: string;
+  decision: "approved" | "rejected";
+  approved_by: string;
+  approved_by_username?: string;
+  approved_hashes: Record<string, string>;
+  decision_notes: string;
+  created_at: string;
+}
+
+export interface CodeGenerationSession {
+  id: string;
+  owner: string;
+  project: string;
+  project_name?: string;
+  workflow?: string | null;
+  task?: string | null;
+  task_title?: string;
+  title: string;
+  status:
+    | "pending"
+    | "generating"
+    | "generated"
+    | "validating"
+    | "ready_for_review"
+    | "approved"
+    | "applying"
+    | "applied"
+    | "failed"
+    | "cancelled"
+    | "rejected";
+  execution_mode: string;
+  model_id: string;
+  cloud_consent: boolean;
+  manifest_data: Record<string, any>;
+  user_instructions: string;
+  error_message: string;
+  files: GeneratedFileRecord[];
+  approval?: FileChangeApproval | null;
+  applied_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateCodeGenSessionRequest {
+  project_id: string;
+  workflow_id?: string | null;
+  task_id?: string | null;
+  title?: string;
+  user_instructions?: string;
+  execution_mode?: string;
+  model_id?: string;
+  cloud_consent?: boolean;
+}
+
+export interface ApprovalRequest {
+  decision: "approved" | "rejected";
+  decision_notes?: string;
+}
+
+export interface FileDiffSummary {
+  path: string;
+  operation: "create" | "modify";
+  diff: string;
+  added_lines: number;
+  removed_lines: number;
+  original_hash: string;
+  generated_hash: string;
+  is_valid: boolean;
+  validation_errors: string[];
+}
+
+

@@ -342,3 +342,164 @@ class WorkflowAgentExecution(models.Model):
         return f"Step {self.step_number}: {self.agent_role} ({self.status})"
 
 
+class CodeGenerationSession(models.Model):
+    """Phase 4: Autonomous code generation session tied to project, task, and blueprint."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        GENERATING = "generating", "Generating"
+        GENERATED = "generated", "Generated"
+        VALIDATING = "validating", "Validating"
+        READY_FOR_REVIEW = "ready_for_review", "Ready for Review"
+        APPROVED = "approved", "Approved"
+        APPLYING = "applying", "Applying"
+        APPLIED = "applied", "Applied"
+        FAILED = "failed", "Failed"
+        CANCELLED = "cancelled", "Cancelled"
+        REJECTED = "rejected", "Rejected"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="codegen_sessions",
+    )
+    project = models.ForeignKey(
+        "projects.Project",
+        on_delete=models.CASCADE,
+        related_name="codegen_sessions",
+    )
+    workflow = models.ForeignKey(
+        OrchestrationWorkflow,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="codegen_sessions",
+    )
+    task = models.ForeignKey(
+        AgentTask,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="codegen_sessions",
+    )
+    title = models.CharField(max_length=200, default="Code Generation Session")
+    status = models.CharField(
+        max_length=32,
+        choices=Status.choices,
+        default=Status.PENDING,
+        db_index=True,
+    )
+    execution_mode = models.CharField(max_length=20, default="local_only")
+    model_id = models.CharField(max_length=160, blank=True, default="qwen2.5-coder:1.5b")
+    cloud_consent = models.BooleanField(default=False)
+    manifest_data = models.JSONField(default=dict, blank=True)
+    user_instructions = models.TextField(blank=True, default="")
+    error_message = models.TextField(blank=True, default="")
+    applied_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"CodeGenSession({self.title} [{self.status}])"
+
+
+class GeneratedFileRecord(models.Model):
+    """Individual file planned, generated, and staged inside a CodeGenerationSession."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    session = models.ForeignKey(
+        CodeGenerationSession,
+        on_delete=models.CASCADE,
+        related_name="files",
+    )
+    path = models.CharField(max_length=512)
+    operation = models.CharField(max_length=16, default="create")
+    language = models.CharField(max_length=40, default="plaintext")
+    original_content = models.TextField(blank=True, default="")
+    generated_content = models.TextField(blank=True, default="")
+    original_hash = models.CharField(max_length=64, blank=True, default="")
+    generated_hash = models.CharField(max_length=64, blank=True, default="")
+    diff_content = models.TextField(blank=True, default="")
+    added_lines = models.IntegerField(default=0)
+    removed_lines = models.IntegerField(default=0)
+    is_valid = models.BooleanField(default=True)
+    validation_errors = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=24, default="pending")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["session", "path"]
+        constraints = [
+            models.UniqueConstraint(fields=["session", "path"], name="uniq_session_file_path"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.operation.upper()} {self.path} [{self.status}]"
+
+
+class FileChangeApproval(models.Model):
+    """Cryptographic approval binding exact generated content hashes to explicit user consent."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    session = models.OneToOneField(
+        CodeGenerationSession,
+        on_delete=models.CASCADE,
+        related_name="approval",
+    )
+    decision = models.CharField(
+        max_length=24,
+        choices=[("approved", "Approved"), ("rejected", "Rejected")],
+        default="approved",
+    )
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="code_approvals",
+    )
+    approved_hashes = models.JSONField(default=dict, blank=True)
+    decision_notes = models.TextField(blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self) -> str:
+        return f"Approval({self.session_id}: {self.decision})"
+
+
+class WorkspaceOperationAudit(models.Model):
+    """Audit log for workspace operations including file changes and rollbacks."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    session = models.ForeignKey(
+        CodeGenerationSession,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="operations",
+    )
+    project = models.ForeignKey(
+        "projects.Project",
+        on_delete=models.CASCADE,
+        related_name="workspace_audits",
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="workspace_audits",
+    )
+    operation_type = models.CharField(max_length=48)
+    files_affected = models.JSONField(default=list, blank=True)
+    success = models.BooleanField(default=True)
+    details = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"Audit({self.operation_type} on {self.project_id}: {'ok' if self.success else 'failed'})"
+
+
+

@@ -4,12 +4,17 @@ import type {
   AIProvider,
   Agent,
   AgentTask,
+  ApprovalRequest,
+  CodeGenerationSession,
   ContextPreviewResult,
   Conversation,
   ConversationMessage,
+  CreateCodeGenSessionRequest,
   DashboardSummary,
   DevelopmentPlanDoc,
   Execution,
+  FileChangeApproval,
+  FileDiffSummary,
   OrchestrationWorkflow,
   Project,
   ProjectArchitectureDoc,
@@ -426,4 +431,51 @@ export const orchestrationApi = {
     }
   },
 };
+
+export const codegenApi = {
+  listSessions: (projectId?: string) =>
+    request<CodeGenerationSession[]>(`/codegen/sessions/${projectId ? `?project_id=${projectId}` : ""}`),
+
+  createSession: (data: CreateCodeGenSessionRequest) =>
+    request<CodeGenerationSession>("/codegen/sessions/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  getSession: (sessionId: string) =>
+    request<CodeGenerationSession>(`/codegen/sessions/${sessionId}/`),
+
+  planManifest: (sessionId: string) =>
+    request<CodeGenerationSession>(`/codegen/sessions/${sessionId}/plan/`, {
+      method: "POST",
+    }),
+
+  generateFiles: (sessionId: string) =>
+    request<CodeGenerationSession>(`/codegen/sessions/${sessionId}/generate/`, {
+      method: "POST",
+    }),
+
+  getDiffs: (sessionId: string) =>
+    request<{ session_id: string; status: string; diffs: FileDiffSummary[] }>(`/codegen/sessions/${sessionId}/diff/`),
+
+  approveSession: (sessionId: string, data: ApprovalRequest) =>
+    request<FileChangeApproval>(`/codegen/sessions/${sessionId}/approve/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  applyChanges: (sessionId: string) =>
+    request<{ session_id: string; status: string; applied_files: string[]; failed_files: string[] }>(
+      `/codegen/sessions/${sessionId}/apply/`,
+      {
+        method: "POST",
+      }
+    ),
+
+  discardSession: (sessionId: string) =>
+    request<{ id: string; status: string }>(`/codegen/sessions/${sessionId}/`, {
+      method: "DELETE",
+    }),
+};
+
 

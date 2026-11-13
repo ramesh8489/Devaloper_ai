@@ -18,8 +18,10 @@ import {
   Terminal,
   Trash2,
   Wand2,
+  Sparkles,
 } from "lucide-react";
 import { CodeEditorPanel } from "../components/Editor/CodeEditorPanel";
+import { CodeGenerationWorkspaceView } from "../components/CodeGen/CodeGenerationWorkspaceView";
 import { MultiAgentOrchestratorView } from "../components/Orchestration/MultiAgentOrchestratorView";
 import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi, workspaceApi } from "../services/apiClient";
@@ -49,7 +51,7 @@ export const WorkspacePage: React.FC = () => {
 
   // Tabs
   const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution">("terminal");
-  const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "orchestrator" | "agents">("chat");
+  const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "orchestrator" | "agents" | "codegen">("chat");
 
   // Context selection states
   const [includeContext, setIncludeContext] = useState<boolean>(true);
@@ -637,6 +639,13 @@ export const WorkspacePage: React.FC = () => {
             >
               <ListTodo size={13} className="me-1" /> Agent Tasks
             </button>
+            <button
+              type="button"
+              className={`btn ${rightTab === "codegen" ? "btn-primary" : "btn-outline-secondary"}`}
+              onClick={() => setRightTab("codegen")}
+            >
+              <Sparkles size={13} className="me-1 text-warning" /> CodeGen
+            </button>
           </div>
 
           {/* TAB 1: Real Streaming AI Chat */}
@@ -1081,6 +1090,17 @@ export const WorkspacePage: React.FC = () => {
                   </div>
                 ))
               )}
+            </div>
+          )}
+
+          {/* TAB 5: Autonomous Code Generator & Workspace Modifier */}
+          {rightTab === "codegen" && (
+            <div className="flex-grow-1" style={{ minHeight: 520 }}>
+              <CodeGenerationWorkspaceView
+                projectId={activeId}
+                projectName={workspace?.project.name}
+                onFileApplied={() => void loadWorkspace()}
+              />
             </div>
           )}
         </section>

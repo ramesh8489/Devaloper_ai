@@ -1,6 +1,16 @@
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
+from apps.ai_hub.codegen_views import (
+    CodeGenerationApplyView,
+    CodeGenerationApprovalView,
+    CodeGenerationDiffView,
+    CodeGenerationGenerateView,
+    CodeGenerationPlanView,
+    CodeGenerationSessionDetailView,
+    CodeGenerationSessionListCreateView,
+    CodeGenerationStreamView,
+)
 from apps.ai_hub.views import (
     AIModelListView,
     AIProviderViewSet,
@@ -76,4 +86,16 @@ orchestration_urlpatterns = [
         name="standalone-orchestration-workflow-stream",
     ),
 ]
+
+codegen_urlpatterns = [
+    path("sessions/", CodeGenerationSessionListCreateView.as_view(), name="codegen-session-list-create"),
+    path("sessions/<uuid:session_id>/", CodeGenerationSessionDetailView.as_view(), name="codegen-session-detail"),
+    path("sessions/<uuid:session_id>/plan/", CodeGenerationPlanView.as_view(), name="codegen-session-plan"),
+    path("sessions/<uuid:session_id>/generate/", CodeGenerationGenerateView.as_view(), name="codegen-session-generate"),
+    path("sessions/<uuid:session_id>/stream/", CodeGenerationStreamView.as_view(), name="codegen-session-stream"),
+    path("sessions/<uuid:session_id>/diff/", CodeGenerationDiffView.as_view(), name="codegen-session-diff"),
+    path("sessions/<uuid:session_id>/approve/", CodeGenerationApprovalView.as_view(), name="codegen-session-approve"),
+    path("sessions/<uuid:session_id>/apply/", CodeGenerationApplyView.as_view(), name="codegen-session-apply"),
+]
+
 

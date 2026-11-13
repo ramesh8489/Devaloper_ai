@@ -67,6 +67,17 @@ class CloudConsentRequiredError(ProviderError):
         super().__init__(message, code="cloud_consent_required", retryable=False)
 
 
+class PrivacyInvariantError(ProviderError):
+    """Raised when an operation violates local-only privacy boundaries."""
+
+    def __init__(
+        self,
+        message: str = "Operation violates privacy boundary: cloud access blocked in LOCAL_ONLY mode.",
+    ) -> None:
+        super().__init__(message, code="privacy_invariant_violation", retryable=False)
+
+
+
 class ProviderConfig(BaseModel):
     """Runtime configuration passed to a provider adapter (never log api_key)."""
 

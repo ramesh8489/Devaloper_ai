@@ -194,3 +194,5 @@ if not DEBUG:
 DEVFORGE_ENCRYPTION_KEY = os.environ.get("DEVFORGE_ENCRYPTION_KEY", "")
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_DEFAULT_MODEL = os.environ.get("OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:1.5b")
+DEVFORGE_WORKSPACE_ROOT = os.environ.get("DEVFORGE_WORKSPACE_ROOT", str(BASE_DIR.parent / "workspaces"))
+

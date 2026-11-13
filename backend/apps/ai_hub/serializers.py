@@ -5,10 +5,14 @@ from apps.ai_hub.models import (
     AIProvider,
     Agent,
     AgentTask,
+    CodeGenerationSession,
     Conversation,
     ConversationMessage,
+    FileChangeApproval,
+    GeneratedFileRecord,
     OrchestrationWorkflow,
     WorkflowAgentExecution,
+    WorkspaceOperationAudit,
 )
 
 
@@ -299,4 +303,108 @@ class StartWorkflowRequestSerializer(serializers.Serializer):
 
 class SaveWorkflowTasksRequestSerializer(serializers.Serializer):
     project_id = serializers.UUIDField(required=True)
+
+
+class GeneratedFileRecordSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = GeneratedFileRecord
+        fields = (
+            "id",
+            "path",
+            "operation",
+            "language",
+            "original_content",
+            "generated_content",
+            "original_hash",
+            "generated_hash",
+            "diff_content",
+            "added_lines",
+            "removed_lines",
+            "is_valid",
+            "validation_errors",
+            "status",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
+class FileChangeApprovalSerializer(serializers.ModelSerializer):
+    approved_by_username = serializers.CharField(source="approved_by.username", read_only=True)
+
+    class Meta:
+        model = FileChangeApproval
+        fields = (
+            "id",
+            "session_id",
+            "decision",
+            "approved_by",
+            "approved_by_username",
+            "approved_hashes",
+            "decision_notes",
+            "created_at",
+        )
+        read_only_fields = fields
+
+
+class CodeGenerationSessionSerializer(serializers.ModelSerializer):
+    files = GeneratedFileRecordSerializer(many=True, read_only=True)
+    approval = FileChangeApprovalSerializer(read_only=True)
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    task_title = serializers.CharField(source="task.title", read_only=True)
+
+    class Meta:
+        model = CodeGenerationSession
+        fields = (
+            "id",
+            "owner",
+            "project",
+            "project_name",
+            "workflow",
+            "task",
+            "task_title",
+            "title",
+            "status",
+            "execution_mode",
+            "model_id",
+            "cloud_consent",
+            "manifest_data",
+            "user_instructions",
+            "error_message",
+            "files",
+            "approval",
+            "applied_at",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "owner",
+            "status",
+            "manifest_data",
+            "error_message",
+            "files",
+            "approval",
+            "applied_at",
+            "created_at",
+            "updated_at",
+        )
+
+
+class CreateCodeGenSessionRequestSerializer(serializers.Serializer):
+    project_id = serializers.UUIDField(required=True)
+    workflow_id = serializers.UUIDField(required=False, allow_null=True)
+    task_id = serializers.UUIDField(required=False, allow_null=True)
+    title = serializers.CharField(required=False, max_length=200, default="Code Generation Session")
+    user_instructions = serializers.CharField(required=False, allow_blank=True, default="")
+    execution_mode = serializers.ChoiceField(
+        choices=["local_only", "hybrid", "cloud_only"], required=False, default="local_only"
+    )
+    model_id = serializers.CharField(required=False, allow_blank=True, default="qwen2.5-coder:1.5b")
+    cloud_consent = serializers.BooleanField(required=False, default=False)
+
+
+class ApprovalRequestSerializer(serializers.Serializer):
+    decision = serializers.ChoiceField(choices=["approved", "rejected"], default="approved")
+    decision_notes = serializers.CharField(required=False, allow_blank=True, default="")
+
 
