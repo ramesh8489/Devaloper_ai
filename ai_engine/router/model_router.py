@@ -116,6 +116,29 @@ class ModelRouter:
 
         return sorted(filtered, key=_sort_key)
 
+    def generate(
+        self,
+        request: GenerationRequest,
+        *,
+        mode: AIExecutionMode = AIExecutionMode.HYBRID,
+        is_cancelled: Callable[[], bool] | None = None,
+    ) -> GenerationResponse:
+        """Convenience method routing generation requests across available providers."""
+        candidates = [
+            RouteCandidate(
+                provider_id=p.config.provider_id,
+                model_id=request.model_id or p.config.default_model or "qwen2.5-coder:1.5b",
+                is_local=p.config.is_local,
+            )
+            for p in self.list_providers()
+        ]
+        return self.route_and_generate(
+            request=request,
+            candidates=candidates,
+            mode=mode,
+            is_cancelled=is_cancelled,
+        )
+
     def route_and_generate(
         self,
         request: GenerationRequest,

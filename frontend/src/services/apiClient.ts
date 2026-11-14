@@ -26,6 +26,14 @@ import type {
   RuntimeSpec,
   User,
   WorkspaceDetail,
+  TestFrameworkInfo,
+  TestDiscoverySession,
+  TestPlan,
+  TestRun,
+  TestCaseResult,
+  DebuggingSession,
+  FailureAnalysis,
+  RepairProposal,
 } from "../types/api";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api";
@@ -511,5 +519,114 @@ export const executionApi = {
       method: "POST",
     }),
 };
+
+export const testingApi = {
+  getFrameworks: () =>
+    request<TestFrameworkInfo[]>("/testing/frameworks/"),
+
+  discoverTests: (projectId: string) =>
+    request<TestDiscoverySession>("/testing/discovery/", {
+      method: "POST",
+      body: JSON.stringify({ project_id: projectId }),
+    }),
+
+  getPlans: (projectId: string) =>
+    request<TestPlan[]>(`/testing/plans/?project_id=${projectId}`),
+
+  generatePlan: (projectId: string, discoverySessionId?: string) =>
+    request<TestPlan>("/testing/plans/", {
+      method: "POST",
+      body: JSON.stringify({ project_id: projectId, discovery_session_id: discoverySessionId }),
+    }),
+
+  getPlan: (planId: string) =>
+    request<TestPlan>(`/testing/plans/${planId}/`),
+
+  getRuns: (projectId: string) =>
+    request<TestRun[]>(`/testing/runs/?project_id=${projectId}`),
+
+  runTests: (data: {
+    project_id: string;
+    plan_id?: string;
+    framework?: string;
+    selected_test_files?: string[];
+    custom_args?: string[];
+    timeout_seconds?: number;
+  }) =>
+    request<TestRun>("/testing/runs/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  getRun: (runId: string) =>
+    request<TestRun>(`/testing/runs/${runId}/`),
+
+  getRunResults: (runId: string) =>
+    request<TestCaseResult[]>(`/testing/runs/${runId}/results/`),
+
+  cancelRun: (runId: string) =>
+    request<TestRun>(`/testing/runs/${runId}/cancel/`, {
+      method: "POST",
+    }),
+};
+
+export const debugApi = {
+  getSessions: (projectId: string) =>
+    request<DebuggingSession[]>(`/debug/sessions/?project_id=${projectId}`),
+
+  createSession: (data: { project_id: string; test_run_id: string; max_attempts?: number }) =>
+    request<DebuggingSession>("/debug/sessions/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  getSession: (sessionId: string) =>
+    request<DebuggingSession>(`/debug/sessions/${sessionId}/`),
+
+  cancelSession: (sessionId: string) =>
+    request<DebuggingSession>(`/debug/sessions/${sessionId}/cancel/`, {
+      method: "POST",
+    }),
+
+  analyzeFailure: (sessionId: string, testCaseId: string, modelId?: string) =>
+    request<FailureAnalysis>(`/debug/sessions/${sessionId}/analyze/`, {
+      method: "POST",
+      body: JSON.stringify({ test_case_id: testCaseId, model_id: modelId }),
+    }),
+
+  createRepairProposal: (sessionId: string, failureAnalysisId: string, modelId?: string) =>
+    request<RepairProposal>(`/debug/sessions/${sessionId}/repair-proposals/`, {
+      method: "POST",
+      body: JSON.stringify({ failure_analysis_id: failureAnalysisId, model_id: modelId }),
+    }),
+
+  getRepairDiff: (repairId: string) =>
+    request<{
+      proposal_id: string;
+      status: string;
+      diffs: Array<{
+        path: string;
+        operation: string;
+        unified_diff: string;
+        lines_added: number;
+        lines_removed: number;
+      }>;
+      approved_hashes: Record<string, string>;
+      decision_notes: string;
+    }>(`/debug/repairs/${repairId}/diff/`),
+
+  approveRepair: (repairId: string, decisionNotes?: string) =>
+    request<{ proposal: RepairProposal; re_run: TestRun }>(`/debug/repairs/${repairId}/approve/`, {
+      method: "POST",
+      body: JSON.stringify({ decision_notes: decisionNotes }),
+    }),
+
+  rejectRepair: (repairId: string, decisionNotes?: string) =>
+    request<RepairProposal>(`/debug/repairs/${repairId}/reject/`, {
+      method: "POST",
+      body: JSON.stringify({ decision_notes: decisionNotes }),
+    }),
+};
+
 
 

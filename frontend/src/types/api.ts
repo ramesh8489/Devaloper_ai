@@ -503,5 +503,200 @@ export interface CreateExecutionRequest {
   timeout_seconds?: number;
 }
 
+// Phase 6 Automated Testing, Failure Analysis & AI-Powered Debugging
+export type TestFrameworkType = "pytest" | "unittest" | "vitest" | "jest" | "npm_test" | "unsupported" | "none";
+export type TestCaseStatus = "passed" | "failed" | "skipped" | "error";
+export type TestRunStatus = "pending" | "running" | "completed" | "failed" | "cancelled" | "timed_out";
+export type DebuggingSessionStatus = "open" | "diagnosing" | "proposed" | "approved" | "rejected" | "retesting" | "resolved" | "limit_reached" | "failed" | "cancelled";
+export type RepairProposalStatus = "proposed" | "approved" | "rejected" | "applied" | "superseded";
+
+export interface TestFrameworkInfo {
+  id: TestFrameworkType;
+  display_name: string;
+  runtime: string;
+  default_command: string;
+  config_files: string[];
+  description: string;
+}
+
+export interface TestFileInfo {
+  path: string;
+  line_count: number;
+  framework_hints: string[];
+}
+
+export interface TestInventory {
+  detected_framework: TestFrameworkType;
+  test_framework_version: string;
+  config_files_found: string[];
+  test_files: TestFileInfo[];
+  total_test_files: number;
+  detection_notes: string;
+  recommended_command: string;
+}
+
+export interface TestDiscoverySession {
+  id: string;
+  project: string;
+  detected_framework: TestFrameworkType;
+  test_framework_version: string;
+  total_test_files: number;
+  config_files: string[];
+  inventory: Record<string, any>;
+  created_at: string;
+}
+
+export interface TestPlanDoc {
+  project_name: string;
+  detected_framework: string;
+  runner_command: string;
+  test_files: string[];
+  test_suites: Array<{
+    name: string;
+    description: string;
+    target_files: string[];
+    tags: string[];
+  }>;
+  execution_strategy: string;
+  environment_requirements: Record<string, string>;
+  known_limitations: string[];
+}
+
+export interface TestPlan {
+  id: string;
+  project: string;
+  discovery_session: string | null;
+  framework: string;
+  runner_command: string;
+  plan_document: TestPlanDoc;
+  test_files: string[];
+  created_at: string;
+}
+
+export interface TestCaseResult {
+  id: string;
+  test_run: string;
+  name: string;
+  class_name?: string;
+  file_path: string;
+  line_number?: number;
+  status: TestCaseStatus;
+  duration_ms: number;
+  error_message: string;
+  stack_trace: string;
+  created_at: string;
+}
+
+export interface TestRun {
+  id: string;
+  project: string;
+  plan: string | null;
+  framework: string;
+  command: string;
+  status: TestRunStatus;
+  total_tests: number;
+  passed_tests: number;
+  failed_tests: number;
+  skipped_tests: number;
+  error_tests?: number;
+  duration_ms: number;
+  stdout: string;
+  stderr: string;
+  exit_code: number | null;
+  container_id: string;
+  error_message: string;
+  test_cases?: TestCaseResult[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FailureAnalysisResult {
+  target_test_case: string;
+  failure_summary: string;
+  root_cause_hypothesis: string;
+  relevant_source_file: string;
+  relevant_function_or_module?: string;
+  error_location: string;
+  stack_trace_interpretation?: string;
+  suggested_correction: string;
+  confidence_level: "high" | "medium" | "low";
+  potential_side_effects?: string[];
+  supporting_evidence: string[];
+}
+
+export interface FailureAnalysis {
+  id: string;
+  debugging_session: string;
+  test_case: string | null;
+  target_test_case: string;
+  failure_summary: string;
+  root_cause_hypothesis: string;
+  relevant_source_file: string;
+  relevant_function?: string;
+  suggested_correction: string;
+  confidence_level: "high" | "medium" | "low";
+  analysis_payload?: FailureAnalysisResult;
+  model_id: string;
+  created_at: string;
+}
+
+export interface ProposedFileChange {
+  path: string;
+  operation: "modify" | "create" | "delete";
+  content: string;
+  original_hash: string;
+  proposed_hash: string;
+}
+
+export interface RepairProposal {
+  id: string;
+  debugging_session: string;
+  failure_analysis: string;
+  proposal_number: number;
+  explanation: string;
+  changes: ProposedFileChange[];
+  diffs: Array<{
+    path: string;
+    operation: string;
+    unified_diff: string;
+    original_hash: string;
+    generated_hash: string;
+    lines_added: number;
+    lines_removed: number;
+  }>;
+  status: RepairProposalStatus;
+  approved_hashes: Record<string, string>;
+  decision_notes: string;
+  target_test_case: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RepairAttempt {
+  id: string;
+  debugging_session: string;
+  repair_proposal: string;
+  attempt_number: number;
+  test_run: string | null;
+  outcome: "passed" | "failed" | "error";
+  notes: string;
+  created_at: string;
+}
+
+export interface DebuggingSession {
+  id: string;
+  project: string;
+  initial_test_run: string;
+  status: DebuggingSessionStatus;
+  current_attempt: number;
+  max_attempts: number;
+  analyses: FailureAnalysis[];
+  proposals: RepairProposal[];
+  attempts: RepairAttempt[];
+  created_at: string;
+  updated_at: string;
+}
+
+
 
 

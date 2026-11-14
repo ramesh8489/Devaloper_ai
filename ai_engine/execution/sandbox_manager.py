@@ -75,17 +75,33 @@ class SandboxManager:
             if not pulled:
                 raise ImageUnavailableError(f"Container runtime image '{runtime_spec.image}' could not be loaded.")
 
-        # 3. Validate entry file against workspace security
-        validated_entry = ExecutionSecurityValidator.validate_entry_file(
-            workspace=workspace,
-            runtime_spec=runtime_spec,
-            entry_file=request.entry_file,
-        )
+        # 3. Assemble command vector: either custom test command or entry file
+        if request.custom_command:
+            validated_cmd = ExecutionSecurityValidator.validate_command_args(request.custom_command)
+            if not validated_cmd:
+                raise SecurityValidationError("Custom command array cannot be empty.")
+            binary = validated_cmd[0].lower()
+            allowed_binaries = {"pytest", "python", "python3", "unittest", "node", "npm", "npx", "vitest", "jest"}
+            if binary not in allowed_binaries:
+                raise SecurityValidationError(f"Binary '{binary}' is not an authorized test runner. Allowed: {allowed_binaries}")
+            # Ensure no path traversal in tokens
+            for token in validated_cmd:
+                if ".." in token or token.startswith("/"):
+                    raise SecurityValidationError(f"Path traversal or absolute path forbidden in command: '{token}'")
+            container_cmd = validated_cmd
+        else:
+            # Validate entry file against workspace security
+            validated_entry = ExecutionSecurityValidator.validate_entry_file(
+                workspace=workspace,
+                runtime_spec=runtime_spec,
+                entry_file=request.entry_file,
+            )
+            validated_args = ExecutionSecurityValidator.validate_command_args(request.command_args)
+            container_cmd = list(runtime_spec.default_command_prefix)
+            container_cmd.append(validated_entry)
+            container_cmd.extend(validated_args)
 
-        # 4. Validate command arguments for shell injection
-        validated_args = ExecutionSecurityValidator.validate_command_args(request.command_args)
-
-        # 5. Assemble container execution arguments
+        # 4. Assemble container execution arguments
         timeout_seconds = request.timeout_seconds or self.policy.timeout_seconds
         container_name = f"devforge-exec-{request.execution_id[:16]}"
         self._active_containers[request.execution_id] = container_name
@@ -93,11 +109,6 @@ class SandboxManager:
         workspace_root = Path(workspace.project_root).resolve()
         # Convert path to posix format for docker volume mount on Windows
         posix_workspace = str(workspace_root).replace("\\", "/")
-
-        # Build command vector
-        container_cmd = list(runtime_spec.default_command_prefix)
-        container_cmd.append(validated_entry)
-        container_cmd.extend(validated_args)
 
         docker_args = [
             "docker", "run",

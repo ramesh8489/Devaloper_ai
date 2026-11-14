@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.ai_hub",
     "apps.projects",
     "apps.workspace",
+    "apps.testing_hub",
 ]
 
 MIDDLEWARE = [

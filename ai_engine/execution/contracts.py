@@ -62,8 +62,9 @@ class ExecutionRequest(BaseModel):
     execution_id: str
     project_id: str
     runtime: str = "python3"
-    entry_file: str
+    entry_file: str = ""
     command_args: list[str] = Field(default_factory=list)
+    custom_command: list[str] = Field(default_factory=list, description="Explicit test command array, e.g. ['pytest', '-v']")
     timeout_seconds: int | None = None
 
 

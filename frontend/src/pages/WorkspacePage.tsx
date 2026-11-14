@@ -19,11 +19,13 @@ import {
   Trash2,
   Wand2,
   Sparkles,
+  Bug,
 } from "lucide-react";
 import { CodeEditorPanel } from "../components/Editor/CodeEditorPanel";
 import { CodeGenerationWorkspaceView } from "../components/CodeGen/CodeGenerationWorkspaceView";
 import { MultiAgentOrchestratorView } from "../components/Orchestration/MultiAgentOrchestratorView";
 import { ExecutionConsole } from "../components/Execution/ExecutionConsole";
+import { TestDebuggerWorkspaceView } from "../components/Testing/TestDebuggerWorkspaceView";
 import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi, workspaceApi } from "../services/apiClient";
 import type {
@@ -51,8 +53,8 @@ export const WorkspacePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   // Tabs
-  const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution">("terminal");
-  const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "orchestrator" | "agents" | "codegen">("chat");
+  const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution" | "testing">("terminal");
+  const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "orchestrator" | "agents" | "codegen" | "testing">("chat");
 
   // Context selection states
   const [includeContext, setIncludeContext] = useState<boolean>(true);
@@ -570,6 +572,14 @@ export const WorkspacePage: React.FC = () => {
               >
                 <Play size={13} className="me-1" /> Docker Sandbox
               </button>
+              <button
+                type="button"
+                className={`btn ${bottomTab === "testing" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => setBottomTab("testing")}
+                data-testid="bottom-tab-testing"
+              >
+                <Bug size={13} className="me-1" /> Automated Tests & Debugger
+              </button>
             </div>
 
             {bottomTab === "terminal" && activeId && (
@@ -592,6 +602,14 @@ export const WorkspacePage: React.FC = () => {
                 <ExecutionConsole
                   projectId={activeId}
                   projectFiles={workspace?.files || []}
+                />
+              </div>
+            )}
+
+            {bottomTab === "testing" && activeId && (
+              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                <TestDebuggerWorkspaceView
+                  projectId={activeId}
                 />
               </div>
             )}
@@ -636,6 +654,14 @@ export const WorkspacePage: React.FC = () => {
               onClick={() => setRightTab("codegen")}
             >
               <Sparkles size={13} className="me-1 text-warning" /> CodeGen
+            </button>
+            <button
+              type="button"
+              className={`btn ${rightTab === "testing" ? "btn-primary" : "btn-outline-secondary"}`}
+              onClick={() => setRightTab("testing")}
+              data-testid="right-tab-testing"
+            >
+              <Bug size={13} className="me-1 text-info" /> Test & Debug
             </button>
           </div>
 
@@ -1091,6 +1117,15 @@ export const WorkspacePage: React.FC = () => {
                 projectId={activeId}
                 projectName={workspace?.project.name}
                 onFileApplied={() => void loadWorkspace()}
+              />
+            </div>
+          )}
+
+          {/* TAB 6: Automated Testing & AI-Powered Debugger */}
+          {rightTab === "testing" && (
+            <div className="flex-grow-1" style={{ minHeight: 520 }}>
+              <TestDebuggerWorkspaceView
+                projectId={activeId}
               />
             </div>
           )}
