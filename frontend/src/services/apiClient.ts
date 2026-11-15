@@ -34,6 +34,12 @@ import type {
   DebuggingSession,
   FailureAnalysis,
   RepairProposal,
+  AppDetection,
+  PreviewSession,
+  BrowserSession,
+  BrowserTask,
+  BrowserScreenshot,
+  BrowserConsoleLog,
 } from "../types/api";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api";
@@ -630,3 +636,96 @@ export const debugApi = {
 
 
 
+
+export const previewApi = {
+  detect: (projectId: string) =>
+    request<AppDetection>("/preview/detect/", {
+      method: "POST",
+      body: JSON.stringify({ project_id: projectId }),
+    }),
+
+  launch: (data: {
+    project_id: string;
+    entry_file?: string;
+    command?: string[];
+    port?: number;
+    timeout_seconds?: number;
+  }) =>
+    request<PreviewSession>("/preview/launch/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  list: (projectId: string) =>
+    request<PreviewSession[]>(`/preview/?project_id=${projectId}`),
+
+  getStatus: (sessionId: string) =>
+    request<PreviewSession>(`/preview/${sessionId}/status/`),
+
+  stop: (sessionId: string) =>
+    request<PreviewSession>(`/preview/${sessionId}/stop/`, {
+      method: "POST",
+    }),
+
+  getLogs: (sessionId: string, tail: number = 200) =>
+    request<{ session_id: string; logs: string; tail: number }>(
+      `/preview/${sessionId}/logs/?tail=${tail}`
+    ),
+};
+
+export const browserApi = {
+  createSession: (data: {
+    preview_session_id: string;
+    viewport_width?: number;
+    viewport_height?: number;
+    user_agent?: string;
+  }) =>
+    request<BrowserSession>("/browser/sessions/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  listSessions: (previewSessionId?: string) => {
+    const qs = previewSessionId ? `?preview_session_id=${previewSessionId}` : "";
+    return request<BrowserSession[]>(`/browser/sessions/${qs}`);
+  },
+
+  getSession: (sessionId: string) =>
+    request<BrowserSession>(`/browser/sessions/${sessionId}/`),
+
+  closeSession: (sessionId: string) =>
+    request<BrowserSession>(`/browser/sessions/${sessionId}/close/`, {
+      method: "POST",
+    }),
+
+  runTask: (
+    sessionId: string,
+    data: {
+      task_type: string;
+      target_url?: string;
+      actions?: Array<{
+        action_type: string;
+        selector?: string;
+        value?: string;
+        wait_ms?: number;
+        timeout_ms?: number;
+      }>;
+      capture_screenshot?: boolean;
+      inspect_dom?: boolean;
+      timeout_seconds?: number;
+    }
+  ) =>
+    request<BrowserTask>(`/browser/sessions/${sessionId}/tasks/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  listTasks: (sessionId: string) =>
+    request<BrowserTask[]>(`/browser/sessions/${sessionId}/tasks/list/`),
+
+  getScreenshots: (sessionId: string) =>
+    request<BrowserScreenshot[]>(`/browser/sessions/${sessionId}/screenshots/`),
+
+  getLogs: (sessionId: string) =>
+    request<BrowserConsoleLog[]>(`/browser/sessions/${sessionId}/logs/`),
+};

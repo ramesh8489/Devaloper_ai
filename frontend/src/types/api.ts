@@ -700,3 +700,142 @@ export interface DebuggingSession {
 
 
 
+
+// ==========================================
+// Phase 7: Live Preview & Browser Automation
+// ==========================================
+
+export type PreviewStatus = "starting" | "running" | "stopped" | "failed" | "timeout";
+
+export interface PreviewSession {
+  id: string;
+  project: string;
+  project_name?: string;
+  user: string;
+  user_username?: string;
+  container_id: string;
+  container_name: string;
+  host_port: number;
+  container_port: number;
+  preview_url: string;
+  runtime: string;
+  entry_file: string;
+  command: string;
+  status: PreviewStatus;
+  is_healthy: boolean;
+  error_message: string;
+  started_at: string;
+  stopped_at: string | null;
+}
+
+export interface AppDetection {
+  project_id: string;
+  runtime: string;
+  entry_command: string[];
+  container_port: number;
+  description: string;
+}
+
+export type BrowserSessionStatus = "open" | "active" | "closed" | "timed_out" | "error";
+
+export interface BrowserSession {
+  id: string;
+  preview_session: string;
+  preview_url: string;
+  user: string;
+  status: BrowserSessionStatus;
+  viewport_width: number;
+  viewport_height: number;
+  created_at: string;
+  closed_at: string | null;
+  tasks_count?: number;
+  screenshots_count?: number;
+  logs_count?: number;
+}
+
+export type BrowserTaskType =
+  | "navigate_page"
+  | "inspect_page"
+  | "interaction_flow"
+  | "capture_screenshot"
+  | "full_ui_test";
+
+export type BrowserTaskStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled"
+  | "timeout";
+
+export interface BrowserAction {
+  id: string;
+  task: string;
+  action_type: string;
+  selector: string;
+  value: string;
+  success: boolean;
+  error_message: string;
+  duration_ms: number;
+  executed_at: string;
+}
+
+export interface BrowserScreenshot {
+  id: string;
+  browser_session: string;
+  task: string | null;
+  caption: string;
+  image_base64: string;
+  file_path: string;
+  width: number;
+  height: number;
+  created_at: string;
+}
+
+export type ConsoleLogLevel = "log" | "info" | "warning" | "error" | "network_error";
+
+export interface BrowserConsoleLog {
+  id: string;
+  browser_session: string;
+  task: string | null;
+  log_type: ConsoleLogLevel;
+  text: string;
+  location: string;
+  timestamp: string;
+  created_at: string;
+}
+
+export interface PageInspectionData {
+  url: string;
+  title: string;
+  dom_elements_count: number;
+  headings: string[];
+  buttons_count: number;
+  inputs_count: number;
+  links_count: number;
+  console_errors_count: number;
+}
+
+export interface BrowserTask {
+  id: string;
+  browser_session: string;
+  task_type: BrowserTaskType;
+  status: BrowserTaskStatus;
+  target_url: string;
+  input_actions: Array<{
+    action_type: string;
+    selector?: string;
+    value?: string;
+    wait_ms?: number;
+    timeout_ms?: number;
+  }>;
+  result_summary: string;
+  dom_inspection: PageInspectionData | null;
+  duration_ms: number;
+  error_message: string;
+  created_at: string;
+  completed_at: string | null;
+  actions?: BrowserAction[];
+  screenshots?: BrowserScreenshot[];
+  logs?: BrowserConsoleLog[];
+}

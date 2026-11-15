@@ -26,6 +26,7 @@ import { CodeGenerationWorkspaceView } from "../components/CodeGen/CodeGeneratio
 import { MultiAgentOrchestratorView } from "../components/Orchestration/MultiAgentOrchestratorView";
 import { ExecutionConsole } from "../components/Execution/ExecutionConsole";
 import { TestDebuggerWorkspaceView } from "../components/Testing/TestDebuggerWorkspaceView";
+import { LivePreviewWorkspaceView } from "../components/Preview/LivePreviewWorkspaceView";
 import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi, workspaceApi } from "../services/apiClient";
 import type {
@@ -591,9 +592,9 @@ export const WorkspacePage: React.FC = () => {
               </div>
             )}
 
-            {bottomTab === "preview" && (
-              <div className="p-3 rounded bg-dark border border-secondary-subtle small text-secondary">
-                Live Preview panel ready. Isolated container preview streaming activates in subsequent phases.
+            {bottomTab === "preview" && activeId && (
+              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                <LivePreviewWorkspaceView projectId={activeId} />
               </div>
             )}
 

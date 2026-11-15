@@ -167,7 +167,7 @@ class DockerCLIAdapter:
                 ["docker", "images", "-q", image_tag],
                 capture_output=True,
                 text=True,
-                timeout=6.0,
+                timeout=25.0,
                 shell=False,
             )
             return proc.returncode == 0 and bool(proc.stdout.strip())
