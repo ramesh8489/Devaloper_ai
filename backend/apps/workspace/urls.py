@@ -9,11 +9,15 @@ from apps.workspace.views import (
     RuntimeListView,
     WorkspaceDetailView,
     WorkspaceFilesView,
+    WorkspaceSyncApplyView,
+    WorkspaceSyncPreviewView,
 )
 
 workspace_urlpatterns = [
     path("<uuid:project_id>/", WorkspaceDetailView.as_view(), name="workspace-detail"),
     path("<uuid:project_id>/files/", WorkspaceFilesView.as_view(), name="workspace-files"),
+    path("<uuid:project_id>/sync/preview/", WorkspaceSyncPreviewView.as_view(), name="workspace-sync-preview"),
+    path("<uuid:project_id>/sync/apply/", WorkspaceSyncApplyView.as_view(), name="workspace-sync-apply"),
 ]
 
 execution_urlpatterns = [

@@ -1,18 +1,30 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod audit;
+mod commands;
 mod local_agent;
+mod permissions;
+mod sync_engine;
 
-#[tauri::command]
-fn read_approved_workspace_file(approved_root: String, relative_path: String) -> Result<String, String> {
-    let root = std::path::Path::new(&approved_root);
-    let safe_path = local_agent::resolve_approved_path(root, &relative_path)?;
-    std::fs::read_to_string(safe_path).map_err(|e| format!("Read error: {e}"))
-}
+use local_agent::LocalAgentState;
 
 fn main() {
+    let local_agent_state = LocalAgentState::new();
+
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![read_approved_workspace_file])
+        .manage(local_agent_state)
+        .invoke_handler(tauri::generate_handler![
+            commands::get_agent_status,
+            commands::approve_workspace_folder,
+            commands::revoke_workspace_folder,
+            commands::list_approved_folders,
+            commands::list_local_files,
+            commands::read_local_file,
+            commands::write_local_file,
+            commands::delete_local_file,
+            commands::plan_workspace_sync,
+            commands::get_audit_history,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running DevForge AI Tauri shell");
 }
-

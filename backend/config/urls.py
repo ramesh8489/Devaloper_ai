@@ -16,7 +16,7 @@ class HealthCheckView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        return api_success({"status": "healthy", "service": "devforge-ai-backend", "phase": 9})
+        return api_success({"status": "healthy", "service": "devforge-ai-backend", "phase": 10})
 
 
 urlpatterns = [

@@ -20,6 +20,7 @@ import {
   Wand2,
   Sparkles,
   Bug,
+  Laptop,
 } from "lucide-react";
 import { CodeEditorPanel } from "../components/Editor/CodeEditorPanel";
 import { CodeGenerationWorkspaceView } from "../components/CodeGen/CodeGenerationWorkspaceView";
@@ -29,6 +30,7 @@ import { TestDebuggerWorkspaceView } from "../components/Testing/TestDebuggerWor
 import { LivePreviewWorkspaceView } from "../components/Preview/LivePreviewWorkspaceView";
 import { VersionControlWorkspaceView } from "../components/VersionControl/VersionControlWorkspaceView";
 import { SecurityWorkspaceView } from "../components/Security/SecurityWorkspaceView";
+import { DesktopAgentWorkspaceView } from "../components/Desktop/DesktopAgentWorkspaceView";
 import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi, workspaceApi } from "../services/apiClient";
 import type {
@@ -56,7 +58,7 @@ export const WorkspacePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   // Tabs
-  const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution" | "testing" | "version_control" | "security">("terminal");
+  const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution" | "testing" | "version_control" | "security" | "desktop_agent">("terminal");
   const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "orchestrator" | "agents" | "codegen" | "testing">("chat");
 
   // Context selection states
@@ -599,6 +601,14 @@ export const WorkspacePage: React.FC = () => {
               >
                 <Shield size={13} className="me-1" /> Security & Quality
               </button>
+              <button
+                type="button"
+                className={`btn ${bottomTab === "desktop_agent" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => setBottomTab("desktop_agent")}
+                data-testid="bottom-tab-desktop-agent"
+              >
+                <Laptop size={13} className="me-1" /> Desktop Agent
+              </button>
             </div>
 
             {bottomTab === "terminal" && activeId && (
@@ -644,6 +654,14 @@ export const WorkspacePage: React.FC = () => {
             {bottomTab === "security" && activeId && (
               <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
                 <SecurityWorkspaceView
+                  projectId={activeId}
+                />
+              </div>
+            )}
+
+            {bottomTab === "desktop_agent" && activeId && (
+              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                <DesktopAgentWorkspaceView
                   projectId={activeId}
                 />
               </div>

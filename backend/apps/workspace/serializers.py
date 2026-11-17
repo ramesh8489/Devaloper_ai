@@ -78,3 +78,28 @@ class DockerStatusSerializer(serializers.Serializer):
     containers_running = serializers.IntegerField()
     images_count = serializers.IntegerField()
     error_detail = serializers.CharField(allow_blank=True)
+
+
+class LocalFileMetadataSerializer(serializers.Serializer):
+    path = serializers.CharField(required=True)
+    size_bytes = serializers.IntegerField(required=False, default=0)
+    sha256_hash = serializers.CharField(required=True)
+    modified_at = serializers.CharField(required=False, default="")
+
+
+class SyncPreviewRequestSerializer(serializers.Serializer):
+    local_files = serializers.ListField(child=LocalFileMetadataSerializer(), required=True)
+    base_hashes = serializers.DictField(child=serializers.CharField(), required=False, default=dict)
+
+
+class SyncApplyFileSerializer(serializers.Serializer):
+    path = serializers.CharField(required=True)
+    content = serializers.CharField(required=True)
+    sha256_hash = serializers.CharField(required=False, default="")
+
+
+class SyncApplyRequestSerializer(serializers.Serializer):
+    direction = serializers.ChoiceField(choices=["push", "pull"], default="push")
+    files = serializers.ListField(child=SyncApplyFileSerializer(), required=False, default=list)
+    resolved_conflicts = serializers.DictField(child=serializers.CharField(), required=False, default=dict)
+

@@ -17,6 +17,8 @@ from apps.workspace.serializers import (
     CreateExecutionRequestSerializer,
     DockerStatusSerializer,
     ExecutionSerializer,
+    SyncApplyRequestSerializer,
+    SyncPreviewRequestSerializer,
 )
 from apps.workspace.services import (
     build_phase1_docker_policy,
@@ -238,3 +240,196 @@ class ExecutionCleanupView(APIView):
     def post(self, request):
         cleaned = cleanup_stale_containers()
         return api_success({"cleaned_containers": cleaned}, message=f"Cleaned up {cleaned} container(s).")
+
+
+class WorkspaceSyncPreviewView(APIView):
+    """Compares local desktop file metadata with backend workspace files to build a sync plan."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, project_id):
+        import hashlib
+        from ai_engine.code_generation.workspace_manager import WorkspaceManager
+
+        project = get_object_or_404(Project, id=project_id, owner=request.user)
+        serializer = SyncPreviewRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        local_files = serializer.validated_data["local_files"]
+        base_hashes = serializer.validated_data.get("base_hashes", {})
+
+        wm = WorkspaceManager(str(project.id))
+        server_files = wm.list_files()
+
+        remote_map = {}
+        for sf in server_files:
+            try:
+                content = wm.read_file(sf.path)
+                h = hashlib.sha256(content.encode("utf-8")).hexdigest()
+                remote_map[sf.path] = {
+                    "path": sf.path,
+                    "size_bytes": sf.size_bytes,
+                    "sha256_hash": h,
+                    "modified_at": getattr(sf, "modified_at", "") or "",
+                }
+            except Exception:
+                continue
+
+        local_map = {f["path"]: f for f in local_files}
+        all_paths = sorted(set(local_map.keys()) | set(remote_map.keys()))
+
+        items = []
+        to_upload = 0
+        to_download = 0
+        conflicts = 0
+        up_to_date = 0
+
+        for p in all_paths:
+            loc = local_map.get(p)
+            rem = remote_map.get(p)
+            base_h = base_hashes.get(p)
+
+            if loc and rem:
+                if loc["sha256_hash"] == rem["sha256_hash"]:
+                    items.append({
+                        "path": p,
+                        "action": "up_to_date",
+                        "local_hash": loc["sha256_hash"],
+                        "remote_hash": rem["sha256_hash"],
+                        "reason": "Files are identical.",
+                    })
+                    up_to_date += 1
+                else:
+                    local_changed = base_h is None or base_h != loc["sha256_hash"]
+                    remote_changed = base_h is None or base_h != rem["sha256_hash"]
+                    if local_changed and remote_changed and base_h is not None:
+                        items.append({
+                            "path": p,
+                            "action": "conflict",
+                            "local_hash": loc["sha256_hash"],
+                            "remote_hash": rem["sha256_hash"],
+                            "reason": "Conflict: Modified both locally and on server.",
+                        })
+                        conflicts += 1
+                    elif local_changed:
+                        items.append({
+                            "path": p,
+                            "action": "upload",
+                            "local_hash": loc["sha256_hash"],
+                            "remote_hash": rem["sha256_hash"],
+                            "reason": "Local changes to push.",
+                        })
+                        to_upload += 1
+                    else:
+                        items.append({
+                            "path": p,
+                            "action": "download",
+                            "local_hash": loc["sha256_hash"],
+                            "remote_hash": rem["sha256_hash"],
+                            "reason": "Remote changes to pull.",
+                        })
+                        to_download += 1
+            elif loc and not rem:
+                items.append({
+                    "path": p,
+                    "action": "upload",
+                    "local_hash": loc["sha256_hash"],
+                    "remote_hash": None,
+                    "reason": "New local file.",
+                })
+                to_upload += 1
+            elif rem and not loc:
+                items.append({
+                    "path": p,
+                    "action": "download",
+                    "local_hash": None,
+                    "remote_hash": rem["sha256_hash"],
+                    "reason": "New remote file.",
+                })
+                to_download += 1
+
+        return api_success({
+            "items": items,
+            "to_upload_count": to_upload,
+            "to_download_count": to_download,
+            "conflicts_count": conflicts,
+            "up_to_date_count": up_to_date,
+            "remote_files": list(remote_map.values()),
+        })
+
+
+class WorkspaceSyncApplyView(APIView):
+    """Applies push/pull synchronization changes between desktop agent and backend workspace."""
+
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, project_id):
+        from pathlib import Path
+        from ai_engine.code_generation.workspace_manager import WorkspaceManager
+
+        project = get_object_or_404(Project, id=project_id, owner=request.user)
+        serializer = SyncApplyRequestSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        direction = serializer.validated_data["direction"]
+        files = serializer.validated_data.get("files", [])
+
+        wm = WorkspaceManager(str(project.id))
+
+        checkpoint_id = ""
+        try:
+            from apps.vcs_hub.services import create_project_checkpoint
+            cp = create_project_checkpoint(
+                project=project,
+                user=request.user,
+                trigger_reason="pre_repair",
+                message=f"Pre-sync checkpoint for desktop local agent ({direction})",
+            )
+            checkpoint_id = cp.checkpoint_id
+        except Exception:
+            pass
+
+        applied_count = 0
+        pulled_files = []
+
+        if direction == "push":
+            for f in files:
+                rel_path = f["path"]
+                content = f["content"]
+                wm.write_file(rel_path, content)
+                ProjectFile.objects.update_or_create(
+                    project=project,
+                    path=rel_path,
+                    defaults={
+                        "content": content,
+                        "is_directory": False,
+                    },
+                )
+                applied_count += 1
+        else:
+            server_files = wm.list_files()
+            for sf in server_files:
+                try:
+                    content = wm.read_file(sf.path)
+                    pulled_files.append({
+                        "path": sf.path,
+                        "content": content,
+                        "size_bytes": sf.size_bytes,
+                    })
+                    applied_count += 1
+                except Exception:
+                    continue
+
+        log_audit_event(
+            action="workspace.desktop_sync_applied",
+            resource_type="Project",
+            resource_id=str(project.id),
+            actor=request.user,
+            request=request,
+            details={"direction": direction, "count": applied_count, "checkpoint_id": checkpoint_id},
+        )
+
+        return api_success({
+            "direction": direction,
+            "applied_count": applied_count,
+            "checkpoint_id": checkpoint_id,
+            "files": pulled_files if direction == "pull" else [],
+        })
