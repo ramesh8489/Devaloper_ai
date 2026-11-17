@@ -28,6 +28,7 @@ import { ExecutionConsole } from "../components/Execution/ExecutionConsole";
 import { TestDebuggerWorkspaceView } from "../components/Testing/TestDebuggerWorkspaceView";
 import { LivePreviewWorkspaceView } from "../components/Preview/LivePreviewWorkspaceView";
 import { VersionControlWorkspaceView } from "../components/VersionControl/VersionControlWorkspaceView";
+import { SecurityWorkspaceView } from "../components/Security/SecurityWorkspaceView";
 import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi, workspaceApi } from "../services/apiClient";
 import type {
@@ -55,7 +56,7 @@ export const WorkspacePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   // Tabs
-  const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution" | "testing" | "version_control">("terminal");
+  const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution" | "testing" | "version_control" | "security">("terminal");
   const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "orchestrator" | "agents" | "codegen" | "testing">("chat");
 
   // Context selection states
@@ -590,6 +591,14 @@ export const WorkspacePage: React.FC = () => {
               >
                 <GitBranch size={13} className="me-1" /> Version Control
               </button>
+              <button
+                type="button"
+                className={`btn ${bottomTab === "security" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => setBottomTab("security")}
+                data-testid="bottom-tab-security"
+              >
+                <Shield size={13} className="me-1" /> Security & Quality
+              </button>
             </div>
 
             {bottomTab === "terminal" && activeId && (
@@ -627,6 +636,14 @@ export const WorkspacePage: React.FC = () => {
             {bottomTab === "version_control" && activeId && (
               <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
                 <VersionControlWorkspaceView
+                  projectId={activeId}
+                />
+              </div>
+            )}
+
+            {bottomTab === "security" && activeId && (
+              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                <SecurityWorkspaceView
                   projectId={activeId}
                 />
               </div>

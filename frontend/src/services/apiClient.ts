@@ -49,6 +49,18 @@ import type {
   RollbackResult,
   CreateCheckpointRequest,
   RollbackApplyRequest,
+  ApplyRemediationRequest,
+  CodeQualityReport,
+  DependencyAudit,
+  ProposeRemediationRequest,
+  RejectRemediationRequest,
+  RemediationProposal,
+  ScannerAvailability,
+  SecurityFinding,
+  SecurityScan,
+  SecurityScanLog,
+  StartScanRequest,
+  UpdateFindingStatusRequest,
 } from "../types/api";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api";
@@ -786,4 +798,77 @@ export const vcsApi = {
 
   listOperations: (projectId: string) =>
     request<GitOperation[]>(`/vcs/${projectId}/operations/`),
+};
+
+export const securityApi = {
+  getScanners: () =>
+    request<ScannerAvailability[]>("/security/scanners/"),
+
+  getScans: (projectId: string) =>
+    request<SecurityScan[]>(`/security/scans/?project_id=${projectId}`),
+
+  startScan: (data: StartScanRequest) =>
+    request<SecurityScan>("/security/scans/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  getScan: (scanId: string) =>
+    request<SecurityScan>(`/security/scans/${scanId}/`),
+
+  getScanLogs: (scanId: string) =>
+    request<SecurityScanLog[]>(`/security/scans/${scanId}/logs/`),
+
+  getFindings: (
+    projectId: string,
+    params?: { scan_id?: string; severity?: string; category?: string; status?: string }
+  ) => {
+    const qs = new URLSearchParams({ project_id: projectId });
+    if (params?.scan_id) qs.append("scan_id", params.scan_id);
+    if (params?.severity) qs.append("severity", params.severity);
+    if (params?.category) qs.append("category", params.category);
+    if (params?.status) qs.append("status", params.status);
+    return request<SecurityFinding[]>(`/security/findings/?${qs.toString()}`);
+  },
+
+  getFinding: (findingId: string) =>
+    request<SecurityFinding>(`/security/findings/${findingId}/`),
+
+  updateFindingStatus: (findingId: string, data: UpdateFindingStatusRequest) =>
+    request<SecurityFinding>(`/security/findings/${findingId}/`, {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }),
+
+  getQualityReport: (scanId: string) =>
+    request<CodeQualityReport>(`/security/reports/quality/?scan_id=${scanId}`),
+
+  getDependencies: (scanId: string) =>
+    request<DependencyAudit[]>(`/security/dependencies/?scan_id=${scanId}`),
+
+  getRemediations: (params: { project_id?: string; finding_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params.project_id) qs.append("project_id", params.project_id);
+    if (params.finding_id) qs.append("finding_id", params.finding_id);
+    const query = qs.toString() ? `?${qs.toString()}` : "";
+    return request<RemediationProposal[]>(`/security/remediations/${query}`);
+  },
+
+  proposeRemediation: (data: ProposeRemediationRequest) =>
+    request<RemediationProposal>("/security/remediations/propose/", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  applyRemediation: (remediationId: string, data?: ApplyRemediationRequest) =>
+    request<RemediationProposal>(`/security/remediations/${remediationId}/apply/`, {
+      method: "POST",
+      body: JSON.stringify(data || {}),
+    }),
+
+  rejectRemediation: (remediationId: string, data?: RejectRemediationRequest) =>
+    request<RemediationProposal>(`/security/remediations/${remediationId}/reject/`, {
+      method: "POST",
+      body: JSON.stringify(data || {}),
+    }),
 };

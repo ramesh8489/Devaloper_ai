@@ -48,6 +48,23 @@ from ai_engine.providers.base import (
 from ai_engine.providers.cloud_provider import CloudLLMProvider
 from ai_engine.providers.ollama_provider import OllamaProvider
 from ai_engine.router.model_router import ModelRouter, RouteCandidate, build_provider
+from ai_engine.security import (
+    AISecurityReviewer,
+    CodeQualityMetrics,
+    DependencyAuditItem,
+    FindingCategory,
+    FindingStatus,
+    RemediationGenerator,
+    RemediationProposalDoc,
+    RemediationStatus,
+    ScannerAvailabilityDoc,
+    ScanStatus,
+    ScanType,
+    SecurityFindingDoc,
+    SecurityScanEngine,
+    SecurityScanSummary,
+    SeverityLevel,
+)
 from ai_engine.vcs import (
     CheckpointInfo,
     CheckpointTrigger,
@@ -100,7 +117,14 @@ __all__ = [
     "RollbackPreview",
     "RollbackResult",
     "RouteCandidate",
+    "ScannerAvailabilityDoc",
+    "ScanStatus",
+    "ScanType",
+    "SecurityFindingDoc",
+    "SecurityScanEngine",
+    "SecurityScanSummary",
     "SelectedFileContext",
+    "SeverityLevel",
     "StreamChunk",
     "UsageStats",
     "build_provider",

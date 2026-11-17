@@ -48,6 +48,7 @@ INSTALLED_APPS = [
     "apps.testing_hub",
     "apps.preview_hub",
     "apps.vcs_hub",
+    "apps.security_hub",
 ]
 
 MIDDLEWARE = [

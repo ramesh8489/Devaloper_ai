@@ -940,3 +940,161 @@ export interface RollbackApplyRequest {
   checkpoint_id: string;
   confirmation: string;
 }
+
+// ---------------------------------------------------------------------------
+// Phase 9 Security & Code Quality Hub Types
+// ---------------------------------------------------------------------------
+
+export type SeverityLevel = "critical" | "high" | "medium" | "low" | "informational";
+export type ConfidenceLevel = "confirmed" | "high" | "medium" | "low" | "tentative";
+export type FindingStatus = "open" | "in_review" | "remediated" | "dismissed" | "false_positive";
+export type ScanType = "full" | "security_only" | "quality_only" | "dependency_only";
+export type ScanStatus = "pending" | "running" | "completed" | "failed" | "cancelled";
+export type RemediationStatus = "proposed" | "approved" | "applied" | "rejected";
+
+export interface SecurityScanLog {
+  id: string;
+  level: "info" | "warning" | "error";
+  message: string;
+  timestamp: string;
+}
+
+export interface CodeQualityReport {
+  id: string;
+  scan: string;
+  project: string;
+  maintainability_index: number;
+  cyclomatic_complexity_avg: number;
+  duplicated_blocks_count: number;
+  missing_tests_count: number;
+  documentation_coverage_pct: number;
+  type_safety_coverage_pct: number;
+  total_lines_of_code: number;
+  total_files_analyzed: number;
+  grade: "A" | "B" | "C" | "D" | "F";
+  metrics_breakdown: Record<string, any>;
+  created_at: string;
+}
+
+export interface DependencyAudit {
+  id: string;
+  scan: string;
+  project: string;
+  package_name: string;
+  current_version: string;
+  ecosystem: string;
+  is_vulnerable: boolean;
+  advisory_id: string;
+  severity: SeverityLevel;
+  advisory_summary: string;
+  fixed_version: string;
+  recommended_action: string;
+  created_at: string;
+}
+
+export interface SecurityFinding {
+  id: string;
+  scan: string;
+  project: string;
+  finding_uid: string;
+  file_path: string;
+  line_start: number | null;
+  line_end: number | null;
+  severity: SeverityLevel;
+  confidence: ConfidenceLevel;
+  category: string;
+  title: string;
+  description: string;
+  evidence: string;
+  potential_impact: string;
+  recommended_remediation: string;
+  scanner_source: string;
+  status: FindingStatus;
+  dismissed_reason: string;
+  metadata: Record<string, any>;
+  remediations_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RemediationProposal {
+  id: string;
+  finding: string;
+  project: string;
+  target_file: string;
+  status: RemediationStatus;
+  original_hash: string;
+  proposed_hash: string;
+  diff_content: string;
+  proposed_code: string;
+  explanation: string;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  rejection_reason: string;
+  checkpoint_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SecurityScan {
+  id: string;
+  project: string;
+  triggered_by?: string | null;
+  scan_type: ScanType;
+  status: ScanStatus;
+  privacy_mode: AIExecutionMode;
+  cloud_consent: boolean;
+  total_findings: number;
+  critical_count: number;
+  high_count: number;
+  medium_count: number;
+  low_count: number;
+  info_count: number;
+  quality_score: number;
+  duration_seconds: number;
+  summary: string;
+  scanners_used: string[];
+  error_message: string;
+  quality_report?: CodeQualityReport | null;
+  created_at: string;
+  updated_at: string;
+  completed_at?: string | null;
+}
+
+export interface StartScanRequest {
+  project_id: string;
+  scan_type?: ScanType;
+  privacy_mode?: AIExecutionMode;
+  cloud_consent?: boolean;
+  run_ai_reviewer?: boolean;
+  timeout_seconds?: number;
+}
+
+export interface UpdateFindingStatusRequest {
+  status: FindingStatus;
+  reason?: string;
+}
+
+export interface ProposeRemediationRequest {
+  finding_id: string;
+  privacy_mode?: AIExecutionMode;
+  cloud_consent?: boolean;
+}
+
+export interface ApplyRemediationRequest {
+  run_tests?: boolean;
+}
+
+export interface RejectRemediationRequest {
+  reason?: string;
+}
+
+export interface ScannerAvailability {
+  scanner_id: string;
+  name: string;
+  version: string;
+  is_available: boolean;
+  description: string;
+  supported_ecosystems: string[];
+}
+

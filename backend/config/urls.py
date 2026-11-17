@@ -5,6 +5,7 @@ from rest_framework.views import APIView
 
 from apps.ai_hub.urls import agent_urlpatterns, ai_urlpatterns, codegen_urlpatterns, orchestration_urlpatterns
 from apps.preview_hub.urls import browser_urlpatterns, preview_urlpatterns
+from apps.security_hub.urls import security_urlpatterns
 from apps.testing_hub.urls import debug_urlpatterns, testing_urlpatterns
 from apps.vcs_hub.urls import vcs_urlpatterns
 from apps.workspace.urls import execution_urlpatterns, workspace_urlpatterns
@@ -15,7 +16,7 @@ class HealthCheckView(APIView):
     permission_classes = [AllowAny]
 
     def get(self, request):
-        return api_success({"status": "healthy", "service": "devforge-ai-backend", "phase": 8})
+        return api_success({"status": "healthy", "service": "devforge-ai-backend", "phase": 9})
 
 
 urlpatterns = [
@@ -34,5 +35,6 @@ urlpatterns = [
     path("api/preview/", include(preview_urlpatterns)),
     path("api/browser/", include(browser_urlpatterns)),
     path("api/vcs/", include(vcs_urlpatterns)),
+    path("api/security/", include(security_urlpatterns)),
 ]
 
