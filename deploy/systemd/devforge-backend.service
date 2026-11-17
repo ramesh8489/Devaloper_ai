@@ -1,0 +1,22 @@
+[Unit]
+Description=DevForge AI Backend ASGI Service
+After=network.target postgresql.service redis.service
+
+[Service]
+Type=simple
+User=devforge
+Group=devforge
+WorkingDirectory=/opt/devforge/backend
+EnvironmentFile=/opt/devforge/backend/.env
+ExecStart=/opt/devforge/.venv/bin/daphne -b 127.0.0.1 -p 8000 config.asgi:application
+Restart=always
+RestartSec=5s
+
+# Hardened sandboxing
+ProtectSystem=full
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

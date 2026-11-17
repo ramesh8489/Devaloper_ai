@@ -42,4 +42,8 @@ Thumbs.db
 
 # DevForge Managed Workspaces
 workspaces/
+backups/
+*.bak
+dist_release/
+
 

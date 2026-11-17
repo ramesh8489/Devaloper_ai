@@ -1,0 +1,22 @@
+[
+  {
+    "deployment_id": "deploy_1794908237",
+    "started_at": "2026-11-17T09:37:17.471564+00:00",
+    "target": "local",
+    "status": "success",
+    "steps_completed": [
+      "inspect_project_config",
+      "validate_environment",
+      "static_checks",
+      "run_tests",
+      "production_build",
+      "check_migrations",
+      "pre_deploy_backup",
+      "display_plan",
+      "user_approval",
+      "execute_deployment",
+      "verify_health"
+    ],
+    "completed_at": "2026-11-17T09:38:48.595527+00:00"
+  }
+]

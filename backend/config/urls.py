@@ -9,19 +9,13 @@ from apps.security_hub.urls import security_urlpatterns
 from apps.testing_hub.urls import debug_urlpatterns, testing_urlpatterns
 from apps.vcs_hub.urls import vcs_urlpatterns
 from apps.workspace.urls import execution_urlpatterns, workspace_urlpatterns
-from config.responses import api_success
-
-
-class HealthCheckView(APIView):
-    permission_classes = [AllowAny]
-
-    def get(self, request):
-        return api_success({"status": "healthy", "service": "devforge-ai-backend", "phase": 10})
+from config.views import DetailedHealthCheckView, HealthCheckView
 
 
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/health/", HealthCheckView.as_view(), name="api-health"),
+    path("api/health/detailed/", DetailedHealthCheckView.as_view(), name="api-health-detailed"),
     path("api/auth/", include("apps.accounts.urls")),
     path("api/projects/", include("apps.projects.urls")),
     path("api/ai/", include(ai_urlpatterns)),

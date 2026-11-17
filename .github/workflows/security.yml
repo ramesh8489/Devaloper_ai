@@ -1,0 +1,39 @@
+name: DevForge AI Automated Security Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 4 * * 1" # Weekly Monday 04:00 UTC
+
+jobs:
+  security-audit:
+    name: Security Scans & Vulnerability Analysis
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install Bandit AST Security Scanner
+        run: |
+          pip install bandit
+
+      - name: Run Bandit Python AST Security Scan
+        run: |
+          bandit -r backend/ ai_engine/ -ll -x "backend/tests/,ai_engine/devforge_ai_engine.egg-info/" -f txt
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run npm Audit
+        run: |
+          npm audit --prefix frontend --audit-level=moderate || true

@@ -1,0 +1,126 @@
+# =====================================================================
+# DevForge AI - Docker Compose Specification
+# Local Full-Stack Deployment with PostgreSQL, Redis & Nginx
+# =====================================================================
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: devforge-db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-devforge_ai}
+      POSTGRES_USER: ${DB_USER:-devforge}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-devforge_secure_pass_2026}
+    volumes:
+      - devforge_pg_data:/var/lib/postgresql/data
+    networks:
+      - devforge-backend-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-devforge} -d ${DB_NAME:-devforge_ai}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: devforge-redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-lru"]
+    volumes:
+      - devforge_redis_data:/data
+    networks:
+      - devforge-backend-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/docker/backend.Dockerfile
+    container_name: devforge-backend
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings
+      DJANGO_DEBUG: "False"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-generate-via-secrets-module}
+      DJANGO_ALLOWED_HOSTS: backend,localhost,127.0.0.1,nginx
+      DB_ENGINE: postgresql
+      DB_NAME: ${DB_NAME:-devforge_ai}
+      DB_USER: ${DB_USER:-devforge}
+      DB_PASSWORD: ${DB_PASSWORD:-devforge_secure_pass_2026}
+      DB_HOST: db
+      DB_PORT: 5432
+      REDIS_URL: redis://redis:6379/0
+      DEVFORGE_ENCRYPTION_KEY: ${DEVFORGE_ENCRYPTION_KEY:-}
+      DEVFORGE_WORKSPACE_ROOT: /app/workspaces
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    volumes:
+      - devforge_workspaces:/app/workspaces
+      - devforge_static:/app/backend/staticfiles
+      - devforge_media:/app/backend/media
+      - devforge_backups:/app/backups
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - devforge-backend-net
+      - devforge-frontend-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/api/health/"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/docker/frontend.Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    container_name: devforge-frontend
+    networks:
+      - devforge-frontend-net
+    healthcheck:
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1:80/"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: devforge-nginx
+    ports:
+      - "${PORT:-80}:80"
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    networks:
+      - devforge-frontend-net
+      - devforge-backend-net
+    restart: unless-stopped
+
+networks:
+  devforge-backend-net:
+    driver: bridge
+  devforge-frontend-net:
+    driver: bridge
+
+volumes:
+  devforge_pg_data:
+  devforge_redis_data:
+  devforge_workspaces:
+  devforge_static:
+  devforge_media:
+  devforge_backups:

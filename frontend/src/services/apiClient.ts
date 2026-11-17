@@ -872,3 +872,27 @@ export const securityApi = {
       body: JSON.stringify(data || {}),
     }),
 };
+
+export interface SystemHealthDetailed {
+  service: string;
+  phase: number;
+  overall_status: string;
+  environment: string;
+  python_version: string;
+  django_version: string;
+  platform: string;
+  server_time_utc: string;
+  components: {
+    database: { status: string; engine: string; latency_ms?: number; error?: string };
+    storage: { status: string; workspace_root: string; total_gb: number; used_gb: number; free_gb: number; percent_used: number };
+    docker: { status: string; is_available: boolean; version: string; details: string };
+    ai_provider: { status: string; provider: string; url: string; version?: string; details?: string };
+    git: { status: string; available: boolean; binary_path: string };
+  };
+}
+
+export const systemApi = {
+  getHealth: () => request<{ status: string; service: string; phase: number }>("/health/"),
+  getDetailedHealth: () => request<SystemHealthDetailed>("/health/detailed/"),
+};
+

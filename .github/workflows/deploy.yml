@@ -1,0 +1,60 @@
+name: DevForge AI Controlled Production Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target deployment environment"
+        required: true
+        default: "production"
+        type: choice
+        options:
+          - "staging"
+          - "production"
+      confirm_deploy:
+        description: "Type CONFIRM to authorize deployment"
+        required: true
+        default: "NO"
+
+jobs:
+  deploy:
+    name: Execute Verified Deployment
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
+    steps:
+      - name: Validate Manual Confirmation
+        if: ${{ github.event.inputs.confirm_deploy != 'CONFIRM' }}
+        run: |
+          echo "ERROR: Deployment authorization rejected. Input 'confirm_deploy' must be exactly 'CONFIRM'."
+          exit 1
+
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install Dependencies
+        run: |
+          pip install -r backend/requirements.txt
+          npm ci --prefix frontend
+
+      - name: Run Controlled Deployment Workflow
+        env:
+          DJANGO_SECRET_KEY: ${{ secrets.PROD_DJANGO_SECRET_KEY }}
+          DJANGO_DEBUG: "False"
+          DB_ENGINE: postgresql
+          DB_NAME: ${{ secrets.PROD_DB_NAME }}
+          DB_USER: ${{ secrets.PROD_DB_USER }}
+          DB_PASSWORD: ${{ secrets.PROD_DB_PASSWORD }}
+          DB_HOST: ${{ secrets.PROD_DB_HOST }}
+          DEVFORGE_ENCRYPTION_KEY: ${{ secrets.PROD_ENCRYPTION_KEY }}
+        run: |
+          python scripts/deploy.py --confirm --target local
