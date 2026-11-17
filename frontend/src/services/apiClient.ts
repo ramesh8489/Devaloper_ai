@@ -40,6 +40,15 @@ import type {
   BrowserTask,
   BrowserScreenshot,
   BrowserConsoleLog,
+  GitRepoStatus,
+  GitCommitInfo,
+  GitDiffEntry,
+  GitCheckpoint,
+  GitOperation,
+  RollbackPreview,
+  RollbackResult,
+  CreateCheckpointRequest,
+  RollbackApplyRequest,
 } from "../types/api";
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "/api";
@@ -728,4 +737,53 @@ export const browserApi = {
 
   getLogs: (sessionId: string) =>
     request<BrowserConsoleLog[]>(`/browser/sessions/${sessionId}/logs/`),
+};
+
+export const vcsApi = {
+  getStatus: (projectId: string) =>
+    request<GitRepoStatus>(`/vcs/${projectId}/status/`),
+
+  init: (projectId: string) =>
+    request<{ id: string; default_branch: string }>(`/vcs/${projectId}/init/`, {
+      method: "POST",
+    }),
+
+  getCommits: (projectId: string, limit: number = 50) =>
+    request<GitCommitInfo[]>(`/vcs/${projectId}/commits/?limit=${limit}`),
+
+  getDiff: (
+    projectId: string,
+    params?: { path?: string; commit_a?: string; commit_b?: string }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.path) qs.append("path", params.path);
+    if (params?.commit_a) qs.append("commit_a", params.commit_a);
+    if (params?.commit_b) qs.append("commit_b", params.commit_b);
+    const query = qs.toString() ? `?${qs.toString()}` : "";
+    return request<GitDiffEntry[]>(`/vcs/${projectId}/diff/${query}`);
+  },
+
+  listCheckpoints: (projectId: string) =>
+    request<GitCheckpoint[]>(`/vcs/${projectId}/checkpoints/`),
+
+  createCheckpoint: (projectId: string, data: CreateCheckpointRequest) =>
+    request<GitCheckpoint>(`/vcs/${projectId}/checkpoints/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  previewRollback: (projectId: string, checkpointId: string) =>
+    request<RollbackPreview>(`/vcs/${projectId}/rollback/preview/`, {
+      method: "POST",
+      body: JSON.stringify({ checkpoint_id: checkpointId }),
+    }),
+
+  applyRollback: (projectId: string, data: RollbackApplyRequest) =>
+    request<RollbackResult>(`/vcs/${projectId}/rollback/apply/`, {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
+
+  listOperations: (projectId: string) =>
+    request<GitOperation[]>(`/vcs/${projectId}/operations/`),
 };

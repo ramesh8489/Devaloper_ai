@@ -27,6 +27,7 @@ import { MultiAgentOrchestratorView } from "../components/Orchestration/MultiAge
 import { ExecutionConsole } from "../components/Execution/ExecutionConsole";
 import { TestDebuggerWorkspaceView } from "../components/Testing/TestDebuggerWorkspaceView";
 import { LivePreviewWorkspaceView } from "../components/Preview/LivePreviewWorkspaceView";
+import { VersionControlWorkspaceView } from "../components/VersionControl/VersionControlWorkspaceView";
 import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi, workspaceApi } from "../services/apiClient";
 import type {
@@ -54,7 +55,7 @@ export const WorkspacePage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
 
   // Tabs
-  const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution" | "testing">("terminal");
+  const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution" | "testing" | "version_control">("terminal");
   const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "orchestrator" | "agents" | "codegen" | "testing">("chat");
 
   // Context selection states
@@ -581,6 +582,14 @@ export const WorkspacePage: React.FC = () => {
               >
                 <Bug size={13} className="me-1" /> Automated Tests & Debugger
               </button>
+              <button
+                type="button"
+                className={`btn ${bottomTab === "version_control" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => setBottomTab("version_control")}
+                data-testid="bottom-tab-version-control"
+              >
+                <GitBranch size={13} className="me-1" /> Version Control
+              </button>
             </div>
 
             {bottomTab === "terminal" && activeId && (
@@ -610,6 +619,14 @@ export const WorkspacePage: React.FC = () => {
             {bottomTab === "testing" && activeId && (
               <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
                 <TestDebuggerWorkspaceView
+                  projectId={activeId}
+                />
+              </div>
+            )}
+
+            {bottomTab === "version_control" && activeId && (
+              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                <VersionControlWorkspaceView
                   projectId={activeId}
                 />
               </div>

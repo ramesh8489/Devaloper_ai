@@ -566,6 +566,19 @@ def approve_and_apply_repair(
 
     workspace = WorkspaceManager(str(session.project.id))
 
+    # Create automatic pre-repair checkpoint before applying changes
+    try:
+        from apps.vcs_hub.services import create_project_checkpoint
+        create_project_checkpoint(
+            project=session.project,
+            user=user,
+            trigger_reason="pre_repair",
+            message=f"Automatic checkpoint before applying AI repair proposal #{repair_proposal.proposal_number}",
+            associated_id=str(repair_proposal.id),
+        )
+    except Exception as cp_err:
+        logger.warning("Could not create pre-repair checkpoint for proposal %s: %s", repair_proposal.id, cp_err)
+
     # Apply changes atomically with hash verification
     applied_files = DebuggingCoordinator.apply_approved_repair(
         workspace=workspace,

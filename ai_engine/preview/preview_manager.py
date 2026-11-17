@@ -222,3 +222,4 @@ class PreviewManager:
             return f"{proc.stdout}\n{proc.stderr}".strip()
         except Exception as exc:
             return f"Failed to retrieve container logs: {exc}"
+

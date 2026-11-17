@@ -166,6 +166,8 @@ class GitRepository(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     project = models.OneToOneField(Project, on_delete=models.CASCADE, related_name="git_repository")
+    root_path = models.CharField(max_length=500, blank=True, default="")
+    is_initialized = models.BooleanField(default=False)
     remote_url = models.CharField(max_length=500, blank=True, default="")
     default_branch = models.CharField(max_length=80, default="main")
     current_branch = models.CharField(max_length=80, default="main")

@@ -235,3 +235,4 @@ class BrowserConsoleLog(models.Model):
 
     def __str__(self) -> str:
         return f"ConsoleLog([{self.log_type}] {self.text[:50]})"
+

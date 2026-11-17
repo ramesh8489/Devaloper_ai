@@ -349,6 +349,19 @@ def apply_session_changes(session_id: str, user: Any) -> FileApplicationResult:
     session.status = CodeGenerationSession.Status.APPLYING
     session.save(update_fields=["status", "updated_at"])
 
+    # Create automatic pre-codegen checkpoint before applying changes
+    try:
+        from apps.vcs_hub.services import create_project_checkpoint
+        create_project_checkpoint(
+            project=session.project,
+            user=user,
+            trigger_reason="pre_codegen",
+            message=f"Automatic checkpoint before applying code generation session {session.id}",
+            associated_id=str(session.id),
+        )
+    except Exception as cp_err:
+        logger.warning("Could not create pre-codegen checkpoint for session %s: %s", session.id, cp_err)
+
     try:
         result = engine.apply_approved_files(approval_record, staged_results)
 

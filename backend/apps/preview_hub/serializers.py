@@ -209,3 +209,4 @@ class CreateBrowserTaskRequestSerializer(serializers.Serializer):
     capture_screenshot = serializers.BooleanField(required=False, default=True)
     inspect_dom = serializers.BooleanField(required=False, default=True)
     timeout_seconds = serializers.IntegerField(required=False, default=30, min_value=5, max_value=120)
+

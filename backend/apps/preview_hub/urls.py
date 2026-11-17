@@ -38,3 +38,4 @@ browser_urlpatterns = [
 ]
 
 urlpatterns = preview_urlpatterns + browser_urlpatterns
+

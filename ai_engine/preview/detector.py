@@ -140,3 +140,4 @@ class AppDetector:
             container_port=fallback_port,
             description="Default directory web preview server",
         )
+

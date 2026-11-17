@@ -389,3 +389,4 @@ class BrowserManager:
             duration_ms=duration_ms,
             error_message=error_message,
         )
+

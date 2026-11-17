@@ -839,3 +839,104 @@ export interface BrowserTask {
   screenshots?: BrowserScreenshot[];
   logs?: BrowserConsoleLog[];
 }
+
+// =========================================================================
+// Phase 8: Version Control & Checkpoint Subsystem
+// =========================================================================
+
+export type CheckpointTrigger = "manual" | "pre_codegen" | "pre_repair" | "pre_rollback";
+
+export interface GitRepoStatus {
+  is_git_repo: boolean;
+  branch: string;
+  head_commit: string | null;
+  head_commit_short: string | null;
+  head_commit_message: string | null;
+  is_clean: boolean;
+  staged_files: string[];
+  unstaged_files: string[];
+  untracked_files: string[];
+  total_commits: number;
+}
+
+export interface GitCommitInfo {
+  commit_hash: string;
+  short_hash: string;
+  author_name: string;
+  author_email: string;
+  timestamp: string;
+  message: string;
+  parent_hashes: string[];
+}
+
+export interface GitDiffEntry {
+  file_path: string;
+  old_path?: string | null;
+  change_type: "added" | "modified" | "deleted" | "renamed" | "untracked";
+  diff_content: string;
+  additions: number;
+  deletions: number;
+}
+
+export interface GitCheckpoint {
+  id: string;
+  project_id: string;
+  commit_hash: string;
+  short_hash: string;
+  tag_name: string;
+  trigger_reason: CheckpointTrigger;
+  message: string;
+  user_id?: string | null;
+  user_name?: string | null;
+  associated_id: string;
+  affected_files: string[];
+  created_at: string;
+}
+
+export interface GitOperation {
+  id: string;
+  project_id: string;
+  operation_type: "init" | "commit" | "checkpoint" | "rollback_preview" | "rollback_apply";
+  status: "pending" | "running" | "succeeded" | "failed";
+  details: Record<string, any>;
+  error_message: string;
+  initiated_by_id?: string | null;
+  initiated_by_name?: string | null;
+  created_at: string;
+  completed_at?: string | null;
+}
+
+export interface RollbackPreview {
+  target_checkpoint_id: string;
+  target_commit: string;
+  target_commit_short: string;
+  target_commit_message: string;
+  current_commit: string;
+  current_commit_short: string;
+  affected_files: string[];
+  diffs: GitDiffEntry[];
+  has_uncommitted_changes: boolean;
+  safe_to_rollback: boolean;
+  warning_message: string;
+}
+
+export interface RollbackResult {
+  success: boolean;
+  target_commit: string;
+  new_commit: string;
+  safety_checkpoint_id: string;
+  new_checkpoint_id?: string;
+  affected_files: string[];
+  message: string;
+}
+
+export interface CreateCheckpointRequest {
+  message: string;
+  trigger_reason?: CheckpointTrigger;
+  associated_id?: string;
+}
+
+export interface RollbackApplyRequest {
+  checkpoint_id: string;
+  confirmation: string;
+}

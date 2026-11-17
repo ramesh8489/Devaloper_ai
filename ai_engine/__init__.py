@@ -48,6 +48,17 @@ from ai_engine.providers.base import (
 from ai_engine.providers.cloud_provider import CloudLLMProvider
 from ai_engine.providers.ollama_provider import OllamaProvider
 from ai_engine.router.model_router import ModelRouter, RouteCandidate, build_provider
+from ai_engine.vcs import (
+    CheckpointInfo,
+    CheckpointTrigger,
+    GitCLI,
+    GitCommitInfo,
+    GitDiffEntry,
+    GitRepoStatus,
+    GitService,
+    RollbackPreview,
+    RollbackResult,
+)
 
 __all__ = [
     "AIExecutionMode",
@@ -55,12 +66,19 @@ __all__ = [
     "BaseLLMProvider",
     "BuiltContext",
     "ChatMessage",
+    "CheckpointInfo",
+    "CheckpointTrigger",
     "CloudConsentRequiredError",
     "CloudLLMProvider",
     "DevelopmentPlanDoc",
     "DevelopmentPlanner",
     "GenerationRequest",
     "GenerationResponse",
+    "GitCLI",
+    "GitCommitInfo",
+    "GitDiffEntry",
+    "GitRepoStatus",
+    "GitService",
     "HealthCheckResult",
     "ModelInfo",
     "ModelRouter",
@@ -79,6 +97,8 @@ __all__ = [
     "ProviderType",
     "RateLimitError",
     "RequirementsAnalyzer",
+    "RollbackPreview",
+    "RollbackResult",
     "RouteCandidate",
     "SelectedFileContext",
     "StreamChunk",
