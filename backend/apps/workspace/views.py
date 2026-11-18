@@ -385,7 +385,7 @@ class WorkspaceSyncApplyView(APIView):
                 trigger_reason="pre_repair",
                 message=f"Pre-sync checkpoint for desktop local agent ({direction})",
             )
-            checkpoint_id = cp.checkpoint_id
+            checkpoint_id = str(cp.id)
         except Exception:
             pass
 

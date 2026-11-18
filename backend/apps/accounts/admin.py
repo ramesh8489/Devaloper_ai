@@ -7,7 +7,7 @@ from apps.accounts.models import User, UserProfile
 @admin.register(User)
 class UserAdmin(BaseUserAdmin):
     list_display = ("username", "email", "role", "is_active", "created_at")
-    fieldsets = BaseUserAdmin.fieldsets + (("DevForge Role", {"fields": ("role",)}),)
+    fieldsets = tuple(BaseUserAdmin.fieldsets or ()) + (("DevForge Role", {"fields": ("role",)}),)
 
 
 @admin.register(UserProfile)

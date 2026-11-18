@@ -185,7 +185,7 @@ class BrowserManager:
                             pass
 
                         # Loopback port restriction: Only permit traffic to the session's allocated preview port
-                        is_loopback = (req_host in ("127.0.0.1", "localhost", "::1")) or (is_ip_literal and ip_obj.is_loopback)
+                        is_loopback = (req_host in ("127.0.0.1", "localhost", "::1")) or (ip_obj is not None and ip_obj.is_loopback)
                         if is_loopback:
                             if authorized_port is not None and req_port == authorized_port:
                                 route.continue_()
@@ -203,7 +203,7 @@ class BrowserManager:
                             return
 
                         # Block private network probing (RFC 1918 / RFC 3927)
-                        if is_ip_literal and (ip_obj.is_private or ip_obj.is_reserved or ip_obj.is_link_local):
+                        if ip_obj is not None and (ip_obj.is_private or ip_obj.is_reserved or ip_obj.is_link_local):
                             logger.warning("SSRF blocked: request to private IP '%s'", req_host)
                             console_logs.append(
                                 ConsoleLogEntry(

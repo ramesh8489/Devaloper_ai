@@ -142,7 +142,7 @@ def trigger_sandboxed_execution(
     clean_entry = sanitize_workspace_relative_path(entry_file)
     command_str = f"{runtime} {clean_entry}"
     if command_args:
-        command_str += f" {' '.join(str(a) for a in command_args)}"
+        command_str += f" {' '.join(command_args)}"
 
     # Determine resource limits from project config or defaults
     config = getattr(project, "configuration", None)

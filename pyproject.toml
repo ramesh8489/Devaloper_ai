@@ -5,5 +5,21 @@ venvPath = "."
 venv = ".venv"
 
 [tool.pyrefly]
-searchPaths = ["backend", "."]
-extraPaths = ["backend", "."]
+search-path = [
+    "backend",
+    ".",
+]
+python-version = "3.13"
+python-platform = "windows"
+python-interpreter-path = ".venv/Scripts/python.exe"
+project-includes = [
+    "backend/**/*.py",
+    "ai_engine/**/*.py",
+    "scripts/**/*.py",
+]
+project-excludes = [
+    "**/node_modules",
+    "**/__pycache__",
+    "**/.venv/**",
+    "**/workspaces/**",
+]
