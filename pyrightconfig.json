@@ -1,0 +1,13 @@
+{
+  "include": [
+    "backend",
+    "ai_engine",
+    "scripts"
+  ],
+  "extraPaths": [
+    "backend",
+    "."
+  ],
+  "venvPath": ".",
+  "venv": ".venv"
+}

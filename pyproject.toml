@@ -1,0 +1,9 @@
+[tool.pyright]
+include = ["backend", "ai_engine", "scripts"]
+extraPaths = ["backend", "."]
+venvPath = "."
+venv = ".venv"
+
+[tool.pyrefly]
+searchPaths = ["backend", "."]
+extraPaths = ["backend", "."]

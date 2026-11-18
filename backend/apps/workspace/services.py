@@ -20,7 +20,7 @@ from ai_engine.execution import (
 )
 from ai_engine.workspace.interfaces import DockerExecutionSpec
 from apps.audit.services import log_audit_event
-from apps.workspace.models import Execution
+from .models import Execution
 
 logger = logging.getLogger(__name__)
 

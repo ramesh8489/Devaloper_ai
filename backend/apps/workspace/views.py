@@ -12,15 +12,15 @@ from apps.projects.serializers import (
     ProjectFileSerializer,
     ProjectSerializer,
 )
-from apps.workspace.models import Execution
-from apps.workspace.serializers import (
+from .models import Execution
+from .serializers import (
     CreateExecutionRequestSerializer,
     DockerStatusSerializer,
     ExecutionSerializer,
     SyncApplyRequestSerializer,
     SyncPreviewRequestSerializer,
 )
-from apps.workspace.services import (
+from .services import (
     build_phase1_docker_policy,
     cancel_sandboxed_execution,
     cleanup_stale_containers,
