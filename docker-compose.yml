@@ -10,7 +10,7 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-devforge_ai}
       POSTGRES_USER: ${DB_USER:-devforge}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-devforge_secure_pass_2026}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be configured}
     volumes:
       - devforge_pg_data:/var/lib/postgresql/data
     networks:
@@ -45,16 +45,16 @@ services:
     environment:
       DJANGO_SETTINGS_MODULE: config.settings
       DJANGO_DEBUG: "False"
-      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-generate-via-secrets-module}
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?DJANGO_SECRET_KEY must be configured}
       DJANGO_ALLOWED_HOSTS: backend,localhost,127.0.0.1,nginx
       DB_ENGINE: postgresql
       DB_NAME: ${DB_NAME:-devforge_ai}
       DB_USER: ${DB_USER:-devforge}
-      DB_PASSWORD: ${DB_PASSWORD:-devforge_secure_pass_2026}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be configured}
       DB_HOST: db
       DB_PORT: 5432
       REDIS_URL: redis://redis:6379/0
-      DEVFORGE_ENCRYPTION_KEY: ${DEVFORGE_ENCRYPTION_KEY:-}
+      DEVFORGE_ENCRYPTION_KEY: ${DEVFORGE_ENCRYPTION_KEY:?DEVFORGE_ENCRYPTION_KEY must be configured}
       DEVFORGE_WORKSPACE_ROOT: /app/workspaces
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
     volumes:
@@ -62,7 +62,6 @@ services:
       - devforge_static:/app/backend/staticfiles
       - devforge_media:/app/backend/media
       - devforge_backups:/app/backups
-      - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
       db:
         condition: service_healthy

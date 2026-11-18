@@ -6,7 +6,7 @@ import logging
 import posixpath
 from pathlib import Path, PurePosixPath
 from django.utils import timezone
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 
 from ai_engine.code_generation.workspace_manager import WorkspaceManager
 from ai_engine.execution import (
@@ -123,6 +123,10 @@ def trigger_sandboxed_execution(
     Validates environment and executes target file in an isolated Docker container.
     Host fallback is strictly prohibited.
     """
+    # Verify ownership before execution
+    if project.owner_id != getattr(user, "id", None):
+        raise PermissionDenied("You do not have permission to execute code in this workspace.")
+
     manager = get_execution_manager()
     status = manager.get_daemon_status()
     if not status.is_available:
@@ -150,8 +154,6 @@ def trigger_sandboxed_execution(
         cpu_quota=max(0.1, min(cpu_limit, 2.0)),
         timeout_seconds=max(1, min(timeout_seconds, 180)),
     )
-    # Apply custom policy to sandbox manager
-    manager.sandbox.policy = policy
 
     # Create initial Execution record
     now = timezone.now()
@@ -199,7 +201,7 @@ def trigger_sandboxed_execution(
     )
 
     try:
-        res = manager.execute(exec_req, workspace=workspace)
+        res = manager.execute(exec_req, workspace=workspace, policy=policy)
 
         execution.exit_code = res.exit_code
         execution.stdout = res.stdout

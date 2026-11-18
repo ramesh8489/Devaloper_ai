@@ -7,6 +7,7 @@ import sys
 from datetime import timedelta
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
 from dotenv import load_dotenv
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -127,7 +128,7 @@ MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-# Channels (in-memory layer for local dev; Redis channel layer ready for production)
+# Channels (in-memory layer for local dev; Redis channel layer strictly required for production)
 REDIS_URL = os.environ.get("REDIS_URL", "")
 if REDIS_URL:
     try:
@@ -141,12 +142,16 @@ if REDIS_URL:
             }
         }
     except ImportError:
+        if not DEBUG:
+            raise ImproperlyConfigured("channels-redis must be installed when REDIS_URL is configured in production.")
         CHANNEL_LAYERS = {
             "default": {
                 "BACKEND": "channels.layers.InMemoryChannelLayer",
             }
         }
 else:
+    if not DEBUG:
+        raise ImproperlyConfigured("REDIS_URL must be configured when DJANGO_DEBUG=False for production channel layers.")
     CHANNEL_LAYERS = {
         "default": {
             "BACKEND": "channels.layers.InMemoryChannelLayer",
@@ -202,7 +207,7 @@ CSRF_TRUSTED_ORIGINS = [
     if o.strip()
 ]
 
-# Security hardening headers
+# Security hardening headers & Reverse Proxy SSL Termination
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 SECURE_REFERRER_POLICY = "same-origin"
@@ -210,6 +215,12 @@ SESSION_COOKIE_HTTPONLY = True
 CSRF_COOKIE_HTTPONLY = False  # Read by SPA when using cookie CSRF if enabled
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
+
+# Reverse Proxy SSL Headers
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+USE_X_FORWARDED_PORT = True
+
 if not DEBUG:
     SECURE_SSL_REDIRECT = os.environ.get("SECURE_SSL_REDIRECT", "True").lower() == "true"
     SESSION_COOKIE_SECURE = True
@@ -223,6 +234,23 @@ DEVFORGE_ENCRYPTION_KEY = os.environ.get("DEVFORGE_ENCRYPTION_KEY", "")
 OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_DEFAULT_MODEL = os.environ.get("OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:1.5b")
 DEVFORGE_WORKSPACE_ROOT = os.environ.get("DEVFORGE_WORKSPACE_ROOT", str(BASE_DIR.parent / "workspaces"))
+
+# Strict Production Hardening & Secret Validation
+if not DEBUG:
+    if not SECRET_KEY or "replace-in-production" in SECRET_KEY or len(SECRET_KEY) < 32:
+        raise ImproperlyConfigured(
+            "DJANGO_SECRET_KEY must be set to a secure, unpredictable value of at least 32 characters in production."
+        )
+
+    if not DEVFORGE_ENCRYPTION_KEY or len(DEVFORGE_ENCRYPTION_KEY) < 16:
+        raise ImproperlyConfigured(
+            "DEVFORGE_ENCRYPTION_KEY must be set to a secure key (at least 16 chars) in production."
+        )
+
+    if DB_ENGINE in ("postgresql", "postgres") and not DATABASES["default"]["PASSWORD"]:
+        raise ImproperlyConfigured(
+            "DB_PASSWORD must be configured for PostgreSQL in production."
+        )
 
 # Observability and Structured Logging
 LOGGING = {

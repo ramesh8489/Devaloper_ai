@@ -46,4 +46,8 @@ backups/
 *.bak
 dist_release/
 
+# Certificates and Keys
+deploy/nginx/certs/*.pem
+deploy/nginx/certs/*.key
+
 

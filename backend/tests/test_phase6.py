@@ -61,6 +61,12 @@ from apps.testing_hub.models import (
 
 User = get_user_model()
 
+DOCKER_AVAILABLE = DockerAvailabilityChecker.check_daemon(force_refresh=True).is_available
+requires_docker = pytest.mark.skipif(
+    not DOCKER_AVAILABLE,
+    reason="Docker daemon is offline on host development environment (environment-blocked).",
+)
+
 
 @pytest.fixture
 def test_user(db):
@@ -281,6 +287,7 @@ def test_docker_offline_safety(test_project, test_user):
 
 
 # 10. Live Docker container test execution (pytest in python:3.13-slim)
+@requires_docker
 @pytest.mark.django_db
 def test_live_docker_test_execution_success(test_project, test_user):
     from apps.testing_hub.services import execute_project_tests
@@ -301,6 +308,7 @@ def test_live_docker_test_execution_success(test_project, test_user):
 
 
 # 11. Live Docker container test failure detection
+@requires_docker
 @pytest.mark.django_db
 def test_live_docker_test_execution_failure(test_project, test_user):
     wm = WorkspaceManager(str(test_project.id))
@@ -408,6 +416,7 @@ def test_stale_hash_rejection(test_project):
 
 
 # 16. Approved repair application and re-test workflow
+@requires_docker
 @pytest.mark.django_db
 def test_approved_repair_and_retest(test_project, test_user):
     wm = WorkspaceManager(str(test_project.id))
@@ -533,6 +542,7 @@ def test_api_testing_discovery(auth_client, test_project):
 
 
 # 19. REST API: Test Plans & Test Runs
+@requires_docker
 @pytest.mark.django_db
 def test_api_testing_plans_and_runs(auth_client, test_project):
     # Create test plan
@@ -574,6 +584,7 @@ def test_api_testing_plans_and_runs(auth_client, test_project):
 
 
 # 20. REST API: Debugging session, diff, approve & reject
+@requires_docker
 @pytest.mark.django_db
 def test_api_debug_workflow(auth_client, test_project, test_user):
     wm = WorkspaceManager(str(test_project.id))

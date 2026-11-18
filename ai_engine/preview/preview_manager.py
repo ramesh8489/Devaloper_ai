@@ -111,6 +111,7 @@ class PreviewManager:
             "/workspace",
             f"--memory={min(512, max(128, memory_limit_mb))}m",
             f"--cpus={min(1.0, max(0.1, cpu_quota))}",
+            "--pids-limit=64",
             "--read-only",
             "--tmpfs",
             "/tmp:rw,noexec,nosuid,size=64m",
@@ -120,6 +121,8 @@ class PreviewManager:
             "no-new-privileges:true",
             "--cap-drop",
             "ALL",
+            "--add-host=metadata.google.internal:127.0.0.1",
+            "--add-host=169.254.169.254:127.0.0.1",
             image_tag,
             *launch_spec.entry_command,
         ]

@@ -62,6 +62,12 @@ from apps.workspace.models import Execution
 
 User = get_user_model()
 
+DOCKER_AVAILABLE = DockerAvailabilityChecker.check_daemon(force_refresh=True).is_available
+requires_docker = pytest.mark.skipif(
+    not DOCKER_AVAILABLE,
+    reason="Docker daemon is offline on host development environment (environment-blocked).",
+)
+
 
 @pytest.fixture
 def test_user(db):
@@ -107,6 +113,7 @@ def project_with_workspace(test_user, db):
 
 
 # 1. Docker availability detection
+@requires_docker
 def test_docker_daemon_status():
     status = DockerAvailabilityChecker.check_daemon(force_refresh=True)
     assert isinstance(status, DockerDaemonStatus)
@@ -251,6 +258,7 @@ def test_security_validator_command_injection():
 
 
 # 11. Live container execution test: python:3.13-slim
+@requires_docker
 @pytest.mark.django_db
 def test_live_docker_execution_success(project_with_workspace):
     wm = WorkspaceManager(str(project_with_workspace.id))
@@ -274,6 +282,7 @@ def test_live_docker_execution_success(project_with_workspace):
 
 
 # 12. Live container execution test: Non-zero exit code & stderr capture
+@requires_docker
 @pytest.mark.django_db
 def test_live_docker_execution_failure(project_with_workspace):
     wm = WorkspaceManager(str(project_with_workspace.id))
@@ -296,6 +305,7 @@ def test_live_docker_execution_failure(project_with_workspace):
 
 
 # 13. Output truncation cap
+@requires_docker
 @pytest.mark.django_db
 def test_output_truncation_cap(project_with_workspace):
     wm = WorkspaceManager(str(project_with_workspace.id))
@@ -318,6 +328,7 @@ def test_output_truncation_cap(project_with_workspace):
 
 
 # 14. Timeout enforcement
+@requires_docker
 @pytest.mark.django_db
 def test_timeout_enforcement(project_with_workspace):
     wm = WorkspaceManager(str(project_with_workspace.id))
@@ -357,6 +368,7 @@ def test_stale_container_cleanup():
 
 
 # 17. REST API: Docker Status Endpoint
+@requires_docker
 @pytest.mark.django_db
 def test_api_docker_status(auth_client):
     response = auth_client.get("/api/executions/docker/status/")
@@ -379,6 +391,7 @@ def test_api_runtimes_list(auth_client):
 
 
 # 19. REST API: Execution trigger, list, and detail
+@requires_docker
 @pytest.mark.django_db
 def test_api_execution_workflow(auth_client, project_with_workspace):
     payload = {
@@ -421,3 +434,61 @@ def test_api_execution_cleanup(auth_client):
     res = auth_client.post("/api/executions/cleanup/")
     assert res.status_code == 200
     assert "cleaned_containers" in res.json()["data"]
+
+
+# 21. Fix 8 Concurrency Validation: Immutable per-request SandboxPolicy isolation
+def test_execution_policy_isolation_concurrency():
+    """Verifies that passing custom per-request policies does not mutate SandboxManager default state."""
+    base_policy = SandboxPolicy(memory_limit_mb=256, cpu_quota=0.5, timeout_seconds=30)
+    sandbox = SandboxManager(policy=base_policy)
+
+    custom_policy_1 = SandboxPolicy(memory_limit_mb=128, cpu_quota=0.2, timeout_seconds=10)
+    custom_policy_2 = SandboxPolicy(memory_limit_mb=512, cpu_quota=1.0, timeout_seconds=60)
+
+    # Initial state
+    assert sandbox.policy.memory_limit_mb == 256
+    assert sandbox.policy.cpu_quota == 0.5
+    assert sandbox.policy.timeout_seconds == 30
+
+    with patch.object(sandbox.docker, "ensure_ready", return_value=DockerDaemonStatus(is_available=True, is_linux=True)):
+        with patch.object(sandbox.docker, "is_image_available", return_value=True):
+            with patch.object(sandbox.docker, "remove_container", return_value=True):
+                with patch("subprocess.Popen") as mock_popen:
+                    mock_proc = MagicMock()
+                    mock_proc.communicate.return_value = (b"hello\n", b"")
+                    mock_proc.returncode = 0
+                    mock_popen.return_value = mock_proc
+
+                    fake_workspace = MagicMock()
+                    fake_workspace.project_root = "C:/tmp/workspace"
+
+                    # Run with policy 1
+                    req1 = ExecutionRequest(
+                        execution_id="concurrency-test-01",
+                        project_id="proj-01",
+                        runtime="python3",
+                        entry_file="main.py",
+                    )
+                    sandbox.run_sandboxed(req1, workspace=fake_workspace, policy=custom_policy_1)
+
+                    args1 = mock_popen.call_args[0][0]
+                    assert "--memory=128m" in args1
+                    assert "--cpus=0.2" in args1
+                    assert sandbox.policy.memory_limit_mb == 256
+
+                    # Run with policy 2
+                    req2 = ExecutionRequest(
+                        execution_id="concurrency-test-02",
+                        project_id="proj-01",
+                        runtime="python3",
+                        entry_file="main.py",
+                    )
+                    sandbox.run_sandboxed(req2, workspace=fake_workspace, policy=custom_policy_2)
+
+                    args2 = mock_popen.call_args[0][0]
+                    assert "--memory=512m" in args2
+                    assert "--cpus=1.0" in args2
+                    # Base policy remains strictly unmodified
+                    assert sandbox.policy.memory_limit_mb == 256
+                    assert sandbox.policy.cpu_quota == 0.5
+                    assert sandbox.policy.timeout_seconds == 30

@@ -53,11 +53,15 @@ class SandboxManager:
         request: ExecutionRequest,
         workspace: WorkspaceManager,
         on_log_chunk: Callable[[str, str], None] | None = None,
+        policy: SandboxPolicy | None = None,
     ) -> ExecutionResult:
         """
         Executes an entry file in a hardened Linux container.
         Strictly refuses host execution fallback if Docker is unavailable.
+        Uses the provided per-request policy, falling back to instance default without mutating state.
         """
+        effective_policy = policy or self.policy
+
         # CRITICAL SAFETY: Verify Docker availability and Linux engine
         daemon_status = self.docker.ensure_ready()
         if not daemon_status.is_available:
@@ -102,7 +106,7 @@ class SandboxManager:
             container_cmd.extend(validated_args)
 
         # 4. Assemble container execution arguments
-        timeout_seconds = request.timeout_seconds or self.policy.timeout_seconds
+        timeout_seconds = request.timeout_seconds or effective_policy.timeout_seconds
         container_name = f"devforge-exec-{request.execution_id[:16]}"
         self._active_containers[request.execution_id] = container_name
 
@@ -118,30 +122,30 @@ class SandboxManager:
             "--label", f"devforge.project_id={request.project_id}",
         ]
 
-        if self.policy.security_opt_no_new_privileges if hasattr(self.policy, "security_opt_no_new_privileges") else self.policy.no_new_privileges:
+        if getattr(effective_policy, "no_new_privileges", True):
             docker_args.append("--security-opt=no-new-privileges:true")
 
-        if self.policy.cap_drop_all:
+        if effective_policy.cap_drop_all:
             docker_args.append("--cap-drop=ALL")
 
-        if self.policy.network_disabled:
+        if effective_policy.network_disabled:
             docker_args.append("--network=none")
 
-        if self.policy.read_only_root:
+        if effective_policy.read_only_root:
             docker_args.append("--read-only")
 
-        if self.policy.user:
-            docker_args.extend(["--user", self.policy.user])
+        if effective_policy.user:
+            docker_args.extend(["--user", effective_policy.user])
 
         # Resource limits
         docker_args.extend([
-            f"--memory={self.policy.memory_limit_mb}m",
-            f"--cpus={self.policy.cpu_quota}",
-            f"--pids-limit={self.policy.pids_limit}",
+            f"--memory={effective_policy.memory_limit_mb}m",
+            f"--cpus={effective_policy.cpu_quota}",
+            f"--pids-limit={effective_policy.pids_limit}",
         ])
 
         # Writable memory-backed /tmp for python/node execution
-        docker_args.append(f"--tmpfs=/tmp:rw,noexec,nosuid,size={self.policy.tmpfs_size_mb}m")
+        docker_args.append(f"--tmpfs=/tmp:rw,noexec,nosuid,size={effective_policy.tmpfs_size_mb}m")
 
         # Mount workspace read-only
         docker_args.extend([
@@ -186,7 +190,7 @@ class SandboxManager:
                     raw_stdout, raw_stderr = b"", b"Execution timed out."
 
             # Process output streams with strict byte caps
-            max_bytes = self.policy.max_output_bytes
+            max_bytes = effective_policy.max_output_bytes
             stdout_str = raw_stdout.decode("utf-8", errors="replace")
             if len(stdout_str.encode("utf-8")) > max_bytes:
                 stdout_str = stdout_str[:max_bytes] + "\n... [DevForge Sandbox: Output truncated at limit]"

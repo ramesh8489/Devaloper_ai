@@ -108,7 +108,6 @@ class BrowserManager:
                     "headless": True,
                     "args": [
                         "--disable-gpu",
-                        "--no-sandbox",
                         "--disable-dev-shm-usage",
                         "--disable-extensions",
                     ],
@@ -131,6 +130,95 @@ class BrowserManager:
                         viewport={"width": 1280, "height": 720},
                         ignore_https_errors=True,
                     )
+
+                    # Extract authorized preview origin/port from target_url for strict route validation
+                    authorized_host: str | None = None
+                    authorized_port: int | None = None
+                    if request.target_url:
+                        from urllib.parse import urlparse
+                        parsed_target = urlparse(request.target_url)
+                        authorized_host = (parsed_target.hostname or "").lower()
+                        authorized_port = parsed_target.port
+
+                    # Playwright Route Interception: Enforce strict SSRF & Cloud Metadata blocking
+                    def ssrf_guard_route(route, req_obj):
+                        from urllib.parse import urlparse
+                        import ipaddress
+
+                        req_url = req_obj.url
+                        try:
+                            parsed_req = urlparse(req_url)
+                            req_host = (parsed_req.hostname or "").lower()
+                            req_port = parsed_req.port or (443 if parsed_req.scheme == "https" else 80)
+                        except Exception:
+                            route.abort("blockedbyclient")
+                            return
+
+                        # Block cloud metadata endpoints and internal DNS
+                        blocked_metadata_hosts = {
+                            "169.254.169.254",
+                            "metadata.google.internal",
+                            "169.254.169.253",
+                            "metadata",
+                            "instance-data",
+                        }
+                        if req_host in blocked_metadata_hosts or req_host.endswith(".internal"):
+                            logger.warning("SSRF blocked: request to cloud metadata service '%s'", req_url)
+                            console_logs.append(
+                                ConsoleLogEntry(
+                                    level=ConsoleLogLevel.ERROR,
+                                    text=f"DevForge Security: Prohibited request to cloud metadata endpoint ({req_host})",
+                                    location=req_url[:250],
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                )
+                            )
+                            route.abort("blockedbyclient")
+                            return
+
+                        # Parse IP address if hostname is an IP literal
+                        is_ip_literal = False
+                        ip_obj = None
+                        try:
+                            ip_obj = ipaddress.ip_address(req_host)
+                            is_ip_literal = True
+                        except ValueError:
+                            pass
+
+                        # Loopback port restriction: Only permit traffic to the session's allocated preview port
+                        is_loopback = (req_host in ("127.0.0.1", "localhost", "::1")) or (is_ip_literal and ip_obj.is_loopback)
+                        if is_loopback:
+                            if authorized_port is not None and req_port == authorized_port:
+                                route.continue_()
+                                return
+                            logger.warning("SSRF blocked: unauthorized loopback port %s in '%s'", req_port, req_url)
+                            console_logs.append(
+                                ConsoleLogEntry(
+                                    level=ConsoleLogLevel.ERROR,
+                                    text=f"DevForge Security: Prohibited loopback access to unauthorized port {req_port}",
+                                    location=req_url[:250],
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                )
+                            )
+                            route.abort("blockedbyclient")
+                            return
+
+                        # Block private network probing (RFC 1918 / RFC 3927)
+                        if is_ip_literal and (ip_obj.is_private or ip_obj.is_reserved or ip_obj.is_link_local):
+                            logger.warning("SSRF blocked: request to private IP '%s'", req_host)
+                            console_logs.append(
+                                ConsoleLogEntry(
+                                    level=ConsoleLogLevel.ERROR,
+                                    text=f"DevForge Security: Blocked access to private IP range ({req_host})",
+                                    location=req_url[:250],
+                                    timestamp=datetime.now(timezone.utc).isoformat(),
+                                )
+                            )
+                            route.abort("blockedbyclient")
+                            return
+
+                        route.continue_()
+
+                    context.route("**/*", ssrf_guard_route)
                     page = context.new_page()
 
                     # 1. Attach Console, PageError, and Network listeners

@@ -189,6 +189,7 @@ class ExecutionListView(APIView):
             )
         except Exception as exc:
             return api_error(
+                code="execution_error",
                 message=f"Execution error: {exc}",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )
@@ -221,6 +222,7 @@ class ExecutionCancelView(APIView):
         )
         if execution.status not in (Execution.Status.RUNNING, Execution.Status.PENDING):
             return api_error(
+                code="invalid_state",
                 message=f"Execution is in '{execution.status}' state and cannot be cancelled.",
                 status_code=status.HTTP_400_BAD_REQUEST,
             )

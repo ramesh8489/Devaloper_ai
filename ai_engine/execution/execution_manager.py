@@ -51,12 +51,14 @@ class ExecutionManager:
         request: ExecutionRequest,
         workspace: WorkspaceManager,
         on_log_chunk: Callable[[str, str], None] | None = None,
+        policy: SandboxPolicy | None = None,
     ) -> ExecutionResult:
         """Executes the given entry file in a secure Docker sandbox container."""
         return self.sandbox.run_sandboxed(
             request=request,
             workspace=workspace,
             on_log_chunk=on_log_chunk,
+            policy=policy,
         )
 
     def cancel(self, execution_id: str) -> bool:
