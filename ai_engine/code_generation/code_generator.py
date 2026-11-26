@@ -23,10 +23,37 @@ logger = logging.getLogger(__name__)
 
 
 def clean_code_block(raw_text: str, language: str) -> str:
-    """Strips markdown code fence wrappers (e.g. ```python ... ```) if present."""
+    """Strips markdown code fence wrappers (e.g. ```python ... ```) if present and comments out non-code text."""
     if not raw_text:
         return ""
     text = raw_text.strip()
+
+    if "```" in text:
+        comment_char = "#" if language in ("python", "yaml", "sh") else "//"
+        parts = re.split(r"```(?:[a-zA-Z0-9_\-]+)?", text)
+        starts_with_fence = text.startswith("```")
+        cleaned_chunks: list[str] = []
+
+        for idx, part in enumerate(parts):
+            chunk = part.strip()
+            if not chunk:
+                continue
+            is_code = (idx % 2 == 1) if starts_with_fence else (idx % 2 == 0)
+            if is_code:
+                cleaned_chunks.append(chunk)
+            else:
+                commented = "\n".join(
+                    f"{comment_char} " + re.sub(r"[*_`]", "", line).strip()
+                    for line in chunk.splitlines()
+                    if line.strip()
+                )
+                if commented:
+                    cleaned_chunks.append(commented)
+
+        result = "\n\n".join(cleaned_chunks).strip()
+        if result:
+            return result
+
     # Match ```lang ... ```
     match = re.search(r"^```(?:[a-zA-Z0-9_\-]+)?\r?\n(.*?)\r?\n```$", text, re.DOTALL)
     if match:

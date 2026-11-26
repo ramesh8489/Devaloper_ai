@@ -20,7 +20,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_DIR = REPO_ROOT / "dist_release"
-RELEASE_VERSION = "v1.0.0"
+RELEASE_VERSION = "v1.0.1"
 ZIP_NAME = f"devforge-ai-release-{RELEASE_VERSION}.zip"
 
 EXCLUDE_DIRS = {

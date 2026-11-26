@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   Bot,
   Cpu,
@@ -45,6 +45,7 @@ import type {
 
 export const WorkspacePage: React.FC = () => {
   const { projectId } = useParams<{ projectId: string }>();
+  const [searchParams] = useSearchParams();
   const { selectedProjectId, setSelectedProjectId, selectedModelId } = useWorkspaceRefs();
   const activeId = projectId || selectedProjectId;
 
@@ -60,6 +61,15 @@ export const WorkspacePage: React.FC = () => {
   // Tabs
   const [bottomTab, setBottomTab] = useState<"terminal" | "preview" | "execution" | "testing" | "version_control" | "security" | "desktop_agent">("terminal");
   const [rightTab, setRightTab] = useState<"chat" | "intelligence" | "orchestrator" | "agents" | "codegen" | "testing">("chat");
+
+  useEffect(() => {
+    const tab = searchParams.get("tab");
+    if (tab && ["chat", "intelligence", "orchestrator", "agents", "codegen", "testing"].includes(tab)) {
+      setRightTab(tab as any);
+    }
+  }, [searchParams]);
+
+  const isExpandedTab = ["codegen", "orchestrator", "testing"].includes(rightTab);
 
   // Context selection states
   const [includeContext, setIncludeContext] = useState<boolean>(true);
@@ -487,8 +497,8 @@ export const WorkspacePage: React.FC = () => {
 
       {error && <div className="alert alert-danger py-2 small mb-0">{error}</div>}
 
-      {/* Main 3-column IDE Grid */}
-      <div className="df-ide-grid">
+      {/* Main 3-column / Expanded IDE Grid */}
+      <div className={`df-ide-grid ${isExpandedTab ? "df-ide-grid-expanded" : ""}`}>
         {/* File Explorer & Context Source Selector */}
         <section className="df-card p-3 d-flex flex-column gap-2" aria-label="File Explorer">
           <div className="d-flex align-items-center justify-content-between">
@@ -545,177 +555,191 @@ export const WorkspacePage: React.FC = () => {
         </section>
 
         {/* Center: Monaco Editor + Bottom Terminal/Preview/Execution */}
-        <section className="d-flex flex-column gap-3 min-w-0">
-          <CodeEditorPanel
-            filename={selectedFile?.path ?? "README.md"}
-            language={selectedFile?.language ?? "markdown"}
-            value={editorContent}
-            onChange={setEditorContent}
-            height="380px"
-          />
+        {!isExpandedTab && (
+          <section className="d-flex flex-column gap-3 min-w-0">
+            <CodeEditorPanel
+              filename={selectedFile?.path ?? "README.md"}
+              language={selectedFile?.language ?? "markdown"}
+              value={editorContent}
+              onChange={setEditorContent}
+              height="380px"
+            />
 
-          <div className="df-card p-3">
-            <div className="btn-group btn-group-sm mb-3">
+            <div className="df-card p-3">
+              <div className="btn-group btn-group-sm mb-3">
+                <button
+                  type="button"
+                  className={`btn ${bottomTab === "terminal" ? "btn-primary" : "btn-outline-secondary"}`}
+                  onClick={() => setBottomTab("terminal")}
+                >
+                  <Terminal size={13} className="me-1" /> Terminal
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${bottomTab === "preview" ? "btn-primary" : "btn-outline-secondary"}`}
+                  onClick={() => setBottomTab("preview")}
+                >
+                  <Eye size={13} className="me-1" /> Live Preview
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${bottomTab === "execution" ? "btn-primary" : "btn-outline-secondary"}`}
+                  onClick={() => setBottomTab("execution")}
+                >
+                  <Play size={13} className="me-1" /> Docker Sandbox
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${bottomTab === "testing" ? "btn-primary" : "btn-outline-secondary"}`}
+                  onClick={() => setBottomTab("testing")}
+                  data-testid="bottom-tab-testing"
+                >
+                  <Bug size={13} className="me-1" /> Automated Tests & Debugger
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${bottomTab === "version_control" ? "btn-primary" : "btn-outline-secondary"}`}
+                  onClick={() => setBottomTab("version_control")}
+                  data-testid="bottom-tab-version-control"
+                >
+                  <GitBranch size={13} className="me-1" /> Version Control
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${bottomTab === "security" ? "btn-primary" : "btn-outline-secondary"}`}
+                  onClick={() => setBottomTab("security")}
+                  data-testid="bottom-tab-security"
+                >
+                  <Shield size={13} className="me-1" /> Security & Quality
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${bottomTab === "desktop_agent" ? "btn-primary" : "btn-outline-secondary"}`}
+                  onClick={() => setBottomTab("desktop_agent")}
+                  data-testid="bottom-tab-desktop-agent"
+                >
+                  <Laptop size={13} className="me-1" /> Desktop Agent
+                </button>
+              </div>
+
+              {bottomTab === "terminal" && activeId && (
+                <div className="h-100 rounded overflow-hidden" style={{ minHeight: 340 }}>
+                  <ExecutionConsole
+                    projectId={activeId}
+                    projectFiles={workspace?.files || []}
+                  />
+                </div>
+              )}
+
+              {bottomTab === "preview" && activeId && (
+                <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                  <LivePreviewWorkspaceView projectId={activeId} />
+                </div>
+              )}
+
+              {bottomTab === "execution" && activeId && (
+                <div className="h-100 rounded overflow-hidden" style={{ minHeight: 340 }}>
+                  <ExecutionConsole
+                    projectId={activeId}
+                    projectFiles={workspace?.files || []}
+                  />
+                </div>
+              )}
+
+              {bottomTab === "testing" && activeId && (
+                <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                  <TestDebuggerWorkspaceView
+                    projectId={activeId}
+                  />
+                </div>
+              )}
+
+              {bottomTab === "version_control" && activeId && (
+                <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                  <VersionControlWorkspaceView
+                    projectId={activeId}
+                  />
+                </div>
+              )}
+
+              {bottomTab === "security" && activeId && (
+                <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                  <SecurityWorkspaceView
+                    projectId={activeId}
+                  />
+                </div>
+              )}
+
+              {bottomTab === "desktop_agent" && activeId && (
+                <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
+                  <DesktopAgentWorkspaceView
+                    projectId={activeId}
+                  />
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* Right / Main: AI Chat Workspace + Project AI Tools + Agent Activity */}
+        <section
+          className={`df-card p-3 d-flex flex-column gap-2 ${
+            isExpandedTab ? "flex-grow-1 min-w-0" : ""
+          }`}
+          style={{ minWidth: isExpandedTab ? undefined : 320 }}
+        >
+          {/* Right tab switch */}
+          <div className="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom border-secondary-subtle">
+            <div className="btn-group btn-group-sm flex-wrap">
               <button
                 type="button"
-                className={`btn ${bottomTab === "terminal" ? "btn-primary" : "btn-outline-secondary"}`}
-                onClick={() => setBottomTab("terminal")}
+                className={`btn ${rightTab === "chat" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => setRightTab("chat")}
               >
-                <Terminal size={13} className="me-1" /> Terminal
+                <Bot size={13} className="me-1" /> AI Chat
               </button>
               <button
                 type="button"
-                className={`btn ${bottomTab === "preview" ? "btn-primary" : "btn-outline-secondary"}`}
-                onClick={() => setBottomTab("preview")}
+                className={`btn ${rightTab === "intelligence" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => setRightTab("intelligence")}
               >
-                <Eye size={13} className="me-1" /> Live Preview
+                <Wand2 size={13} className="me-1" /> AI Tools
               </button>
               <button
                 type="button"
-                className={`btn ${bottomTab === "execution" ? "btn-primary" : "btn-outline-secondary"}`}
-                onClick={() => setBottomTab("execution")}
+                className={`btn ${rightTab === "orchestrator" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => setRightTab("orchestrator")}
               >
-                <Play size={13} className="me-1" /> Docker Sandbox
+                <Bot size={13} className="me-1 text-info" /> Multi-Agent
               </button>
               <button
                 type="button"
-                className={`btn ${bottomTab === "testing" ? "btn-primary" : "btn-outline-secondary"}`}
-                onClick={() => setBottomTab("testing")}
-                data-testid="bottom-tab-testing"
+                className={`btn ${rightTab === "agents" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => setRightTab("agents")}
               >
-                <Bug size={13} className="me-1" /> Automated Tests & Debugger
+                <ListTodo size={13} className="me-1" /> Agent Tasks
               </button>
               <button
                 type="button"
-                className={`btn ${bottomTab === "version_control" ? "btn-primary" : "btn-outline-secondary"}`}
-                onClick={() => setBottomTab("version_control")}
-                data-testid="bottom-tab-version-control"
+                className={`btn ${rightTab === "codegen" ? "btn-primary fw-bold" : "btn-outline-secondary"}`}
+                onClick={() => setRightTab("codegen")}
               >
-                <GitBranch size={13} className="me-1" /> Version Control
+                <Sparkles size={13} className="me-1 text-warning" /> CodeGen
               </button>
               <button
                 type="button"
-                className={`btn ${bottomTab === "security" ? "btn-primary" : "btn-outline-secondary"}`}
-                onClick={() => setBottomTab("security")}
-                data-testid="bottom-tab-security"
+                className={`btn ${rightTab === "testing" ? "btn-primary" : "btn-outline-secondary"}`}
+                onClick={() => setRightTab("testing")}
+                data-testid="right-tab-testing"
               >
-                <Shield size={13} className="me-1" /> Security & Quality
-              </button>
-              <button
-                type="button"
-                className={`btn ${bottomTab === "desktop_agent" ? "btn-primary" : "btn-outline-secondary"}`}
-                onClick={() => setBottomTab("desktop_agent")}
-                data-testid="bottom-tab-desktop-agent"
-              >
-                <Laptop size={13} className="me-1" /> Desktop Agent
+                <Bug size={13} className="me-1 text-info" /> Test & Debug
               </button>
             </div>
-
-            {bottomTab === "terminal" && activeId && (
-              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 340 }}>
-                <ExecutionConsole
-                  projectId={activeId}
-                  projectFiles={workspace?.files || []}
-                />
-              </div>
+            {isExpandedTab && (
+              <span className="badge bg-primary-subtle text-primary border border-primary-subtle d-none d-md-inline">
+                Spacious Studio View
+              </span>
             )}
-
-            {bottomTab === "preview" && activeId && (
-              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
-                <LivePreviewWorkspaceView projectId={activeId} />
-              </div>
-            )}
-
-            {bottomTab === "execution" && activeId && (
-              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 340 }}>
-                <ExecutionConsole
-                  projectId={activeId}
-                  projectFiles={workspace?.files || []}
-                />
-              </div>
-            )}
-
-            {bottomTab === "testing" && activeId && (
-              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
-                <TestDebuggerWorkspaceView
-                  projectId={activeId}
-                />
-              </div>
-            )}
-
-            {bottomTab === "version_control" && activeId && (
-              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
-                <VersionControlWorkspaceView
-                  projectId={activeId}
-                />
-              </div>
-            )}
-
-            {bottomTab === "security" && activeId && (
-              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
-                <SecurityWorkspaceView
-                  projectId={activeId}
-                />
-              </div>
-            )}
-
-            {bottomTab === "desktop_agent" && activeId && (
-              <div className="h-100 rounded overflow-hidden" style={{ minHeight: 480 }}>
-                <DesktopAgentWorkspaceView
-                  projectId={activeId}
-                />
-              </div>
-            )}
-          </div>
-        </section>
-
-        {/* Right: AI Chat Workspace + Project AI Tools + Agent Activity */}
-        <section className="df-card p-3 d-flex flex-column gap-2" style={{ minWidth: 320 }}>
-          {/* Right tab switch */}
-          <div className="btn-group btn-group-sm w-100 mb-2">
-            <button
-              type="button"
-              className={`btn ${rightTab === "chat" ? "btn-primary" : "btn-outline-secondary"}`}
-              onClick={() => setRightTab("chat")}
-            >
-              <Bot size={13} className="me-1" /> AI Chat
-            </button>
-            <button
-              type="button"
-              className={`btn ${rightTab === "intelligence" ? "btn-primary" : "btn-outline-secondary"}`}
-              onClick={() => setRightTab("intelligence")}
-            >
-              <Wand2 size={13} className="me-1" /> AI Tools
-            </button>
-            <button
-              type="button"
-              className={`btn ${rightTab === "orchestrator" ? "btn-primary" : "btn-outline-secondary"}`}
-              onClick={() => setRightTab("orchestrator")}
-            >
-              <Bot size={13} className="me-1 text-info" /> Multi-Agent
-            </button>
-            <button
-              type="button"
-              className={`btn ${rightTab === "agents" ? "btn-primary" : "btn-outline-secondary"}`}
-              onClick={() => setRightTab("agents")}
-            >
-              <ListTodo size={13} className="me-1" /> Agent Tasks
-            </button>
-            <button
-              type="button"
-              className={`btn ${rightTab === "codegen" ? "btn-primary" : "btn-outline-secondary"}`}
-              onClick={() => setRightTab("codegen")}
-            >
-              <Sparkles size={13} className="me-1 text-warning" /> CodeGen
-            </button>
-            <button
-              type="button"
-              className={`btn ${rightTab === "testing" ? "btn-primary" : "btn-outline-secondary"}`}
-              onClick={() => setRightTab("testing")}
-              data-testid="right-tab-testing"
-            >
-              <Bug size={13} className="me-1 text-info" /> Test & Debug
-            </button>
           </div>
 
           {/* TAB 1: Real Streaming AI Chat */}

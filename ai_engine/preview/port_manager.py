@@ -97,21 +97,37 @@ class PortManager:
     @classmethod
     def validate_preview_url(cls, url: str) -> None:
         """
-        Validates that a preview URL is strictly bound to localhost / 127.0.0.1.
-        Prevents SSRF and unauthorized network egress.
+        Validates that a preview URL is strictly bound to localhost / 127.0.0.1
+        on an allowed non-privileged port. Prevents SSRF and unauthorized network egress.
         """
         if not url:
             raise PortAllocationError("Preview URL cannot be empty.")
-        url_lower = url.lower().strip()
-        allowed_prefixes = (
-            "http://127.0.0.1:",
-            "http://localhost:",
-            "https://127.0.0.1:",
-            "https://localhost:",
-        )
-        if not any(url_lower.startswith(prefix) for prefix in allowed_prefixes):
+        
+        from urllib.parse import urlparse
+        from ai_engine.security.ssrf_validator import SSRFValidator
+
+        url_clean = url.strip()
+        try:
+            parsed = urlparse(url_clean)
+        except Exception as exc:
+            raise PortAllocationError(f"Invalid preview URL format: {exc}")
+
+        scheme = (parsed.scheme or "").lower()
+        if scheme not in ("http", "https"):
+            raise PortAllocationError(f"Insecure scheme '{scheme}'. Only http and https preview URLs are permitted.")
+
+        hostname = (parsed.hostname or "").lower()
+        port = parsed.port
+        if port is None:
+            raise PortAllocationError(f"Insecure preview URL '{url}'. Explicit preview port is required.")
+
+        cls.validate_port(port)
+
+        # Deep validation via SSRFValidator ensuring destination resolves strictly to loopback on designated port
+        val_res = SSRFValidator.validate_url(url_clean, authorized_preview_port=port, allow_public_web=False)
+        if not val_res.is_allowed:
             raise PortAllocationError(
-                f"Insecure preview URL '{url}'. DevForge strictly isolates previews to local loopback (127.0.0.1)."
+                f"Insecure preview URL '{url}'. DevForge strictly isolates previews to local loopback (127.0.0.1): {val_res.reason}"
             )
 
 

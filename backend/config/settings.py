@@ -235,6 +235,14 @@ OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
 OLLAMA_DEFAULT_MODEL = os.environ.get("OLLAMA_DEFAULT_MODEL", "qwen2.5-coder:1.5b")
 DEVFORGE_WORKSPACE_ROOT = os.environ.get("DEVFORGE_WORKSPACE_ROOT", str(BASE_DIR.parent / "workspaces"))
 
+# Dedicated Execution & Browser Microservices
+EXECUTION_SERVICE_URL = os.environ.get("EXECUTION_SERVICE_URL", "")
+EXECUTION_SERVICE_TOKEN = os.environ.get("EXECUTION_SERVICE_TOKEN", "")
+BROWSER_SERVICE_URL = os.environ.get("BROWSER_SERVICE_URL", "")
+BROWSER_SERVICE_TOKEN = os.environ.get("BROWSER_SERVICE_TOKEN", "")
+DEVFORGE_PREVIEW_NETWORK = os.environ.get("DEVFORGE_PREVIEW_NETWORK", "devforge-preview-net")
+DEVFORGE_BROWSER_IGNORE_HTTPS_ERRORS = os.environ.get("DEVFORGE_BROWSER_IGNORE_HTTPS_ERRORS", "False").lower() in ("1", "true")
+
 # Strict Production Hardening & Secret Validation
 if not DEBUG:
     if not SECRET_KEY or "replace-in-production" in SECRET_KEY or len(SECRET_KEY) < 32:

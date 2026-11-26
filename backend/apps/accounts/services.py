@@ -31,6 +31,14 @@ def register_user(
         display_name=display_name or username,
     )
     tokens = issue_tokens_for_user(user)
+
+    try:
+        from apps.ai_hub.services import ensure_default_ollama_provider, run_provider_health_check
+        p = ensure_default_ollama_provider(user)
+        run_provider_health_check(p)
+    except Exception:
+        pass
+
     log_audit_event(
         action="auth.register",
         resource_type="User",

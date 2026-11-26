@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 import time
@@ -35,6 +36,30 @@ class DockerAvailabilityChecker:
         if not force_refresh and cls._cached_status is not None:
             if (now - cls._last_check_time) < cls._CACHE_TTL_SECONDS:
                 return cls._cached_status
+
+        # Check if remote dedicated execution service is configured
+        service_url = os.environ.get("EXECUTION_SERVICE_URL", "").rstrip("/")
+        if service_url:
+            token = os.environ.get("EXECUTION_SERVICE_TOKEN") or os.environ.get("DEVFORGE_ENCRYPTION_KEY") or ""
+            headers = {"X-DevForge-Execution-Token": token}
+            try:
+                import httpx
+                resp = httpx.get(f"{service_url}/status", headers=headers, timeout=5.0)
+                if resp.status_code == 200:
+                    status = DockerDaemonStatus(**resp.json())
+                else:
+                    status = DockerDaemonStatus(
+                        is_available=False,
+                        error_detail=f"Execution service returned HTTP {resp.status_code}: {resp.text[:120]}",
+                    )
+            except Exception as exc:
+                status = DockerDaemonStatus(
+                    is_available=False,
+                    error_detail=f"Failed to connect to execution service at {service_url}: {exc}",
+                )
+            cls._cached_status = status
+            cls._last_check_time = now
+            return status
 
         # 1. Verify docker executable in PATH
         docker_path = shutil.which("docker")

@@ -33,6 +33,7 @@ from ai_engine.browser.exceptions import (
     SessionConcurrencyError,
 )
 from ai_engine.preview.port_manager import PortManager
+from ai_engine.security.ssrf_validator import SSRFValidator, SSRFValidationError
 
 logger = logging.getLogger(__name__)
 
@@ -77,12 +78,44 @@ class BrowserManager:
         Executes a bounded browser automation task sequentially under the execution lock.
         Performs navigation, UI actions, screenshot capture, DOM inspection, and console log collection.
         """
-        # Validate target URL loopback isolation
+        # Validate target URL loopback isolation or SSRF constraints
         if request.target_url:
             try:
                 PortManager.validate_preview_url(request.target_url)
             except Exception as exc:
                 raise InvalidPreviewURLError(str(exc))
+
+        # Check if remote dedicated browser service is configured
+        service_url = os.environ.get("BROWSER_SERVICE_URL", "").rstrip("/")
+        if service_url:
+            token = os.environ.get("BROWSER_SERVICE_TOKEN") or os.environ.get("EXECUTION_SERVICE_TOKEN") or os.environ.get("DEVFORGE_ENCRYPTION_KEY") or ""
+            headers = {"X-DevForge-Execution-Token": token, "Content-Type": "application/json"}
+            payload = {
+                "request": request.model_dump(),
+                "task_id": task_id,
+            }
+            try:
+                import httpx
+                resp = httpx.post(
+                    f"{service_url}/task",
+                    headers=headers,
+                    json=payload,
+                    timeout=float(request.timeout_seconds + 15),
+                )
+                if resp.status_code == 200:
+                    return BrowserTaskResult(**resp.json())
+                elif resp.status_code == 409:
+                    raise SessionConcurrencyError(resp.json().get("detail", "Browser session concurrency error"))
+                elif resp.status_code == 400:
+                    raise InvalidPreviewURLError(resp.json().get("detail", "Invalid preview URL"))
+                elif resp.status_code == 504:
+                    raise BrowserTimeoutError(resp.json().get("detail", "Browser task timed out"))
+                else:
+                    raise BrowserEngineError(f"Browser service error (HTTP {resp.status_code}): {resp.text[:200]}")
+            except (SessionConcurrencyError, InvalidPreviewURLError, BrowserTimeoutError, BrowserEngineError):
+                raise
+            except Exception as exc:
+                raise BrowserEngineError(f"Failed to communicate with browser service at {service_url}: {exc}")
 
         # Enforce sequential execution lock
         acquired = self._execution_lock.acquire(timeout=request.timeout_seconds)
@@ -126,9 +159,11 @@ class BrowserManager:
                         raise BrowserLaunchError(f"Failed to launch Playwright Chromium: {exc}")
 
                 try:
+                    # PRODUCTION HARDENING: TLS certificate verification strictly preserved by default
+                    ignore_https = os.environ.get("DEVFORGE_BROWSER_IGNORE_HTTPS_ERRORS", "False").lower() in ("1", "true")
                     context = browser.new_context(
                         viewport={"width": 1280, "height": 720},
-                        ignore_https_errors=True,
+                        ignore_https_errors=ignore_https,
                     )
 
                     # Extract authorized preview origin/port from target_url for strict route validation
@@ -140,75 +175,26 @@ class BrowserManager:
                         authorized_host = (parsed_target.hostname or "").lower()
                         authorized_port = parsed_target.port
 
-                    # Playwright Route Interception: Enforce strict SSRF & Cloud Metadata blocking
+                    # Playwright Route Interception: Enforce deep SSRF, IP range & DNS Rebinding blocking
                     def ssrf_guard_route(route, req_obj):
-                        from urllib.parse import urlparse
-                        import ipaddress
-
                         req_url = req_obj.url
                         try:
-                            parsed_req = urlparse(req_url)
-                            req_host = (parsed_req.hostname or "").lower()
-                            req_port = parsed_req.port or (443 if parsed_req.scheme == "https" else 80)
-                        except Exception:
-                            route.abort("blockedbyclient")
-                            return
-
-                        # Block cloud metadata endpoints and internal DNS
-                        blocked_metadata_hosts = {
-                            "169.254.169.254",
-                            "metadata.google.internal",
-                            "169.254.169.253",
-                            "metadata",
-                            "instance-data",
-                        }
-                        if req_host in blocked_metadata_hosts or req_host.endswith(".internal"):
-                            logger.warning("SSRF blocked: request to cloud metadata service '%s'", req_url)
-                            console_logs.append(
-                                ConsoleLogEntry(
-                                    level=ConsoleLogLevel.ERROR,
-                                    text=f"DevForge Security: Prohibited request to cloud metadata endpoint ({req_host})",
-                                    location=req_url[:250],
-                                    timestamp=datetime.now(timezone.utc).isoformat(),
-                                )
+                            val_res = SSRFValidator.validate_url(
+                                req_url,
+                                authorized_preview_port=authorized_port,
+                                allow_public_web=True,
                             )
+                        except Exception as exc:
+                            logger.warning("SSRF validation error on '%s': %s", req_url, exc)
                             route.abort("blockedbyclient")
                             return
 
-                        # Parse IP address if hostname is an IP literal
-                        is_ip_literal = False
-                        ip_obj = None
-                        try:
-                            ip_obj = ipaddress.ip_address(req_host)
-                            is_ip_literal = True
-                        except ValueError:
-                            pass
-
-                        # Loopback port restriction: Only permit traffic to the session's allocated preview port
-                        is_loopback = (req_host in ("127.0.0.1", "localhost", "::1")) or (ip_obj is not None and ip_obj.is_loopback)
-                        if is_loopback:
-                            if authorized_port is not None and req_port == authorized_port:
-                                route.continue_()
-                                return
-                            logger.warning("SSRF blocked: unauthorized loopback port %s in '%s'", req_port, req_url)
+                        if not val_res.is_allowed:
+                            logger.warning("SSRF blocked request to '%s': %s", req_url, val_res.reason)
                             console_logs.append(
                                 ConsoleLogEntry(
                                     level=ConsoleLogLevel.ERROR,
-                                    text=f"DevForge Security: Prohibited loopback access to unauthorized port {req_port}",
-                                    location=req_url[:250],
-                                    timestamp=datetime.now(timezone.utc).isoformat(),
-                                )
-                            )
-                            route.abort("blockedbyclient")
-                            return
-
-                        # Block private network probing (RFC 1918 / RFC 3927)
-                        if ip_obj is not None and (ip_obj.is_private or ip_obj.is_reserved or ip_obj.is_link_local):
-                            logger.warning("SSRF blocked: request to private IP '%s'", req_host)
-                            console_logs.append(
-                                ConsoleLogEntry(
-                                    level=ConsoleLogLevel.ERROR,
-                                    text=f"DevForge Security: Blocked access to private IP range ({req_host})",
+                                    text=f"DevForge Security: Prohibited request destination ({val_res.reason})",
                                     location=req_url[:250],
                                     timestamp=datetime.now(timezone.utc).isoformat(),
                                 )
@@ -220,6 +206,26 @@ class BrowserManager:
 
                     context.route("**/*", ssrf_guard_route)
                     page = context.new_page()
+
+                    # Redirect auditing: Inspect HTTP 3xx responses for SSRF/rebinding destinations
+                    def on_response(resp):
+                        if resp.status in (301, 302, 303, 307, 308):
+                            loc = resp.headers.get("location")
+                            if loc:
+                                from urllib.parse import urljoin
+                                target = urljoin(resp.url, loc)
+                                val = SSRFValidator.validate_url(target, authorized_preview_port=authorized_port, allow_public_web=True)
+                                if not val.is_allowed:
+                                    logger.warning("SSRF blocked redirect target '%s': %s", target, val.reason)
+                                    console_logs.append(
+                                        ConsoleLogEntry(
+                                            level=ConsoleLogLevel.ERROR,
+                                            text=f"DevForge Security: Blocked redirect destination ({val.reason})",
+                                            location=target[:250],
+                                            timestamp=datetime.now(timezone.utc).isoformat(),
+                                        )
+                                    )
+                    page.on("response", on_response)
 
                     # 1. Attach Console, PageError, and Network listeners
                     def on_console(msg):
@@ -379,6 +385,7 @@ class BrowserManager:
             return BrowserActionResult(
                 action_type=item.action_type,
                 selector=item.selector,
+                value=item.value,
                 success=True,
                 duration_ms=int((time.time() - t0) * 1000),
             )
@@ -386,6 +393,7 @@ class BrowserManager:
             return BrowserActionResult(
                 action_type=item.action_type,
                 selector=item.selector,
+                value=item.value,
                 success=False,
                 error_message=str(exc)[:500],
                 duration_ms=int((time.time() - t0) * 1000),

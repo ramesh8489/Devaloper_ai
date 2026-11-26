@@ -75,7 +75,8 @@ def get_browser_manager() -> BrowserManager:
 
 def detect_project_app(project: Project, user, request=None) -> dict[str, Any]:
     """Detects application runtime, entry point, and container port from project workspace."""
-    if project.owner_id != user.id:
+    user_id = getattr(user, "id", user)
+    if project.owner != user and getattr(project, "owner_id", None) != user_id:
         raise PermissionDenied("You do not have access to this project.")
 
     workspace = WorkspaceManager(str(project.id))
@@ -99,7 +100,8 @@ def launch_project_preview(
     request=None,
 ) -> PreviewSession:
     """Launches an application inside an isolated Docker container with loopback port mapping."""
-    if project.owner_id != user.id:
+    user_id = getattr(user, "id", user)
+    if project.owner != user and getattr(project, "owner_id", None) != user_id:
         raise PermissionDenied("You do not have access to this project.")
 
     workspace = WorkspaceManager(str(project.id))
@@ -135,6 +137,7 @@ def launch_project_preview(
             custom_command=command if command else None,
             custom_port=port,
             healthcheck_timeout=float(timeout_seconds),
+            user_id=str(user.id),
         )
 
         with transaction.atomic():
@@ -183,7 +186,14 @@ def launch_project_preview(
 
 def stop_project_preview(preview_session: PreviewSession, user, request=None) -> PreviewSession:
     """Stops the Docker container for a preview session and frees the allocated loopback port."""
-    if preview_session.user_id != user.id and preview_session.project.owner_id != user.id:
+    user_id = getattr(user, "id", user)
+    is_owner = (
+        preview_session.user == user
+        or getattr(preview_session, "user_id", None) == user_id
+        or preview_session.project.owner == user
+        or getattr(preview_session.project, "owner_id", None) == user_id
+    )
+    if not is_owner:
         raise PermissionDenied("You do not have permission to stop this preview.")
 
     if preview_session.status in [PreviewSession.Status.STOPPED, PreviewSession.Status.FAILED]:
@@ -207,14 +217,21 @@ def stop_project_preview(preview_session: PreviewSession, user, request=None) ->
         resource_id=str(preview_session.id),
         actor=user,
         request=request,
-        details={"project_id": str(preview_session.project_id)},
+        details={"project_id": str(preview_session.project.id)},
     )
     return preview_session
 
 
 def get_preview_logs(preview_session: PreviewSession, user, tail: int = 100) -> str:
     """Retrieves container logs for a preview session."""
-    if preview_session.user_id != user.id and preview_session.project.owner_id != user.id:
+    user_id = getattr(user, "id", user)
+    is_owner = (
+        preview_session.user == user
+        or getattr(preview_session, "user_id", None) == user_id
+        or preview_session.project.owner == user
+        or getattr(preview_session.project, "owner_id", None) == user_id
+    )
+    if not is_owner:
         raise PermissionDenied("You do not have permission to view logs for this preview.")
 
     c_target = preview_session.container_name or preview_session.container_id
@@ -234,7 +251,14 @@ def create_browser_session(
     request=None,
 ) -> BrowserSession:
     """Creates a browser session associated with a preview."""
-    if preview_session.user_id != user.id and preview_session.project.owner_id != user.id:
+    user_id = getattr(user, "id", user)
+    is_owner = (
+        preview_session.user == user
+        or getattr(preview_session, "user_id", None) == user_id
+        or preview_session.project.owner == user
+        or getattr(preview_session.project, "owner_id", None) == user_id
+    )
+    if not is_owner:
         raise PermissionDenied("You do not have access to this preview session.")
 
     if preview_session.status not in [PreviewSession.Status.RUNNING, PreviewSession.Status.STARTING]:
@@ -272,8 +296,16 @@ def run_browser_task(
     request=None,
 ) -> BrowserTask:
     """Executes a browser automation task (navigation, screenshot, DOM inspection, UI actions)."""
-    if user and browser_session.user_id != user.id and browser_session.preview_session.project.owner_id != user.id:
-        raise PermissionDenied("You do not have permission to run tasks on this browser session.")
+    if user:
+        user_id = getattr(user, "id", user)
+        is_authorized = (
+            browser_session.user == user
+            or getattr(browser_session, "user_id", None) == user_id
+            or browser_session.preview_session.project.owner == user
+            or getattr(browser_session.preview_session.project, "owner_id", None) == user_id
+        )
+        if not is_authorized:
+            raise PermissionDenied("You do not have permission to run tasks on this browser session.")
 
     if browser_session.status not in [BrowserSession.Status.ACTIVE, BrowserSession.Status.OPEN]:
         raise ValidationError(f"Browser session is {browser_session.status}, cannot run new tasks.")
@@ -337,7 +369,7 @@ def run_browser_task(
         result: BrowserTaskResult = browser_manager.run_browser_task(task_req)
 
         task.status = BrowserTask.Status.COMPLETED if result.success else BrowserTask.Status.FAILED
-        task.duration_ms = int(result.duration_ms)
+        task.duration_ms = result.duration_ms
         task.result_summary = f"Page '{result.page_title}' ({result.dom_elements_count} elements)"
         if result.inspection:
             task.dom_inspection = result.inspection.model_dump()
@@ -355,7 +387,7 @@ def run_browser_task(
                 value=act_res.value,
                 success=act_res.success,
                 error_message=act_res.error_message,
-                duration_ms=int(act_res.duration_ms),
+                duration_ms=act_res.duration_ms,
             )
 
         # Persist screenshot records
@@ -394,7 +426,7 @@ def run_browser_task(
                 log_type=log_entry.level.value,
                 text=log_entry.text,
                 location=log_entry.location,
-                timestamp=str(log_entry.timestamp),
+                timestamp=log_entry.timestamp,
             )
 
         log_audit_event(
@@ -440,7 +472,14 @@ def run_browser_task(
 
 def close_browser_session(browser_session: BrowserSession, user, request=None) -> BrowserSession:
     """Closes an active browser session."""
-    if browser_session.user_id != user.id and browser_session.preview_session.project.owner_id != user.id:
+    user_id = getattr(user, "id", user)
+    is_authorized = (
+        browser_session.user == user
+        or getattr(browser_session, "user_id", None) == user_id
+        or browser_session.preview_session.project.owner == user
+        or getattr(browser_session.preview_session.project, "owner_id", None) == user_id
+    )
+    if not is_authorized:
         raise PermissionDenied("You do not have permission to close this browser session.")
 
     browser_session.status = BrowserSession.Status.CLOSED

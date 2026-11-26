@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+import re
 import subprocess
 import time
 from dataclasses import dataclass
@@ -51,6 +53,27 @@ class PreviewManager:
         self.adapter = docker_adapter or DockerCLIAdapter()
         self.registry = image_registry or SandboxImageRegistry()
 
+    def _ensure_preview_network(self, network_name: str) -> None:
+        """Ensures dedicated isolated preview network exists on Docker Engine."""
+        try:
+            check_proc = subprocess.run(
+                ["docker", "network", "inspect", network_name],
+                capture_output=True,
+                text=True,
+                timeout=4.0,
+                shell=False,
+            )
+            if check_proc.returncode != 0:
+                subprocess.run(
+                    ["docker", "network", "create", "--driver", "bridge", "--label", "devforge.network=preview", network_name],
+                    capture_output=True,
+                    text=True,
+                    timeout=5.0,
+                    shell=False,
+                )
+        except Exception as exc:
+            logger.warning("Could not verify or create preview network %s: %s", network_name, exc)
+
     def launch_preview(
         self,
         session_id: str,
@@ -63,10 +86,12 @@ class PreviewManager:
         memory_limit_mb: int = 384,
         cpu_quota: float = 0.5,
         healthcheck_timeout: float = 8.0,
+        user_id: str = "",
     ) -> PreviewLaunchResult:
         """
-        Launches an application inside a hardened Docker sandbox container.
+        Launches an application inside a hardened, isolated Docker sandbox container.
         Binds port strictly to 127.0.0.1 (local loopback) to prevent unauthorized network exposure.
+        Enforces dedicated preview network and null-routes all cloud metadata and internal service DNS.
         """
         # 1. Verify Docker availability and Linux containers
         self.adapter.ensure_ready()
@@ -85,12 +110,24 @@ class PreviewManager:
         # 3. Allocate safe loopback port
         host_port = PortManager.allocate_port(preferred_port=preferred_host_port)
         preview_url = f"http://{LOOPBACK_HOST}:{host_port}"
-        container_name = f"devforge-preview-{session_id}"
+
+        # Clean identifiers and assemble isolated, non-colliding container name
+        clean_session = re.sub(r"[^a-zA-Z0-9_-]", "", session_id)
+        clean_project = re.sub(r"[^a-zA-Z0-9_-]", "", project_id)
+        clean_user = re.sub(r"[^a-zA-Z0-9_-]", "", user_id)
+        if clean_user:
+            container_name = f"devforge-preview-{clean_user[:8]}-{clean_project[:8]}-{clean_session[:16]}"
+        else:
+            container_name = f"devforge-preview-{clean_session}"
 
         # Clean up any existing container with same name
         self.adapter.remove_container(container_name, force=True)
 
-        # 4. Assemble hardened Docker execution arguments
+        # 4. Prepare dedicated isolated preview network
+        preview_network = os.environ.get("DEVFORGE_PREVIEW_NETWORK", "devforge-preview-net")
+        self._ensure_preview_network(preview_network)
+
+        # 5. Assemble hardened Docker execution arguments
         cmd = [
             "docker",
             "run",
@@ -103,6 +140,10 @@ class PreviewManager:
             f"devforge.session={session_id}",
             "--label",
             f"devforge.project={project_id}",
+            "--label",
+            f"devforge.user={user_id or 'anonymous'}",
+            "--network",
+            preview_network,
             "-p",
             f"{LOOPBACK_HOST}:{host_port}:{launch_spec.container_port}",
             "-v",
@@ -123,6 +164,22 @@ class PreviewManager:
             "ALL",
             "--add-host=metadata.google.internal:127.0.0.1",
             "--add-host=169.254.169.254:127.0.0.1",
+            "--add-host=169.254.169.253:127.0.0.1",
+            "--add-host=100.100.100.200:127.0.0.1",
+            "--add-host=metadata:127.0.0.1",
+            "--add-host=instance-data:127.0.0.1",
+            "--add-host=devforge-backend:127.0.0.1",
+            "--add-host=backend:127.0.0.1",
+            "--add-host=devforge-db:127.0.0.1",
+            "--add-host=db:127.0.0.1",
+            "--add-host=devforge-redis:127.0.0.1",
+            "--add-host=redis:127.0.0.1",
+            "--add-host=devforge-execution:127.0.0.1",
+            "--add-host=execution-service:127.0.0.1",
+            "--add-host=devforge-browser:127.0.0.1",
+            "--add-host=browser-service:127.0.0.1",
+            "--add-host=host.docker.internal:127.0.0.1",
+            "--add-host=gateway.docker.internal:127.0.0.1",
             image_tag,
             *launch_spec.entry_command,
         ]

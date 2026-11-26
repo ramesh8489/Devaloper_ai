@@ -68,6 +68,7 @@ class BrowserActionItem(BaseModel):
 class BrowserActionResult(BaseModel):
     action_type: BrowserActionType
     selector: str = ""
+    value: str = ""
     success: bool
     error_message: str = ""
     duration_ms: int = 0

@@ -101,9 +101,14 @@ body {
   min-height: calc(100vh - 150px);
 }
 
+.df-ide-grid-expanded {
+  grid-template-columns: 240px minmax(0, 1fr) !important;
+}
+
 @media (max-width: 1199px) {
-  .df-ide-grid {
-    grid-template-columns: 1fr;
+  .df-ide-grid,
+  .df-ide-grid-expanded {
+    grid-template-columns: 1fr !important;
   }
 }
 

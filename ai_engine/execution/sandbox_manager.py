@@ -62,6 +62,53 @@ class SandboxManager:
         """
         effective_policy = policy or self.policy
 
+        # Check if remote dedicated execution service is configured
+        service_url = os.environ.get("EXECUTION_SERVICE_URL", "").rstrip("/")
+        if service_url:
+            # When execution service is configured, delegate execution over authenticated internal endpoint
+            token = os.environ.get("EXECUTION_SERVICE_TOKEN") or os.environ.get("DEVFORGE_ENCRYPTION_KEY") or ""
+            headers = {"X-DevForge-Execution-Token": token, "Content-Type": "application/json"}
+            payload = {
+                "request": request.model_dump(),
+                "policy": effective_policy.model_dump(),
+            }
+            try:
+                import httpx
+                timeout_val = float((request.timeout_seconds or effective_policy.timeout_seconds) + 15)
+                resp = httpx.post(
+                    f"{service_url}/execute",
+                    headers=headers,
+                    json=payload,
+                    timeout=timeout_val,
+                )
+                if resp.status_code == 200:
+                    res = ExecutionResult(**resp.json())
+                    if on_log_chunk and res.stdout:
+                        on_log_chunk("stdout", res.stdout)
+                    if on_log_chunk and res.stderr:
+                        on_log_chunk("stderr", res.stderr)
+                    return res
+                elif resp.status_code == 403:
+                    raise SecurityValidationError(f"Execution rejected by security policy: {resp.text}")
+                elif resp.status_code == 503:
+                    raise DockerUnavailableError(f"Docker engine unavailable on execution service: {resp.text}")
+                else:
+                    return ExecutionResult(
+                        execution_id=request.execution_id,
+                        status=ExecutionStatus.FAILED,
+                        exit_code=-1,
+                        stdout="",
+                        stderr=f"Execution service error (HTTP {resp.status_code}): {resp.text[:200]}",
+                        duration_ms=0,
+                        is_timeout=False,
+                        container_id="",
+                        error_message=f"Execution service error: HTTP {resp.status_code}",
+                    )
+            except (DockerUnavailableError, SecurityValidationError, LinuxContainersUnsupportedError):
+                raise
+            except Exception as exc:
+                raise DockerUnavailableError(f"Failed to communicate with execution service at {service_url}: {exc}")
+
         # CRITICAL SAFETY: Verify Docker availability and Linux engine
         daemon_status = self.docker.ensure_ready()
         if not daemon_status.is_available:
@@ -249,6 +296,25 @@ class SandboxManager:
 
     def cancel_execution(self, execution_id: str) -> bool:
         """Immediately stops and removes an actively running container for the execution."""
+        service_url = os.environ.get("EXECUTION_SERVICE_URL", "").rstrip("/")
+        if service_url:
+            token = os.environ.get("EXECUTION_SERVICE_TOKEN") or os.environ.get("DEVFORGE_ENCRYPTION_KEY") or ""
+            headers = {"X-DevForge-Execution-Token": token, "Content-Type": "application/json"}
+            try:
+                import httpx
+                resp = httpx.post(
+                    f"{service_url}/cancel",
+                    headers=headers,
+                    json={"execution_id": execution_id},
+                    timeout=10.0,
+                )
+                if resp.status_code == 200:
+                    return bool(resp.json().get("cancelled", False))
+                return False
+            except Exception as exc:
+                logger.warning("Failed to cancel via execution service: %s", exc)
+                return False
+
         container_name = self._active_containers.get(execution_id)
         if not container_name:
             # Fallback to search labeled containers

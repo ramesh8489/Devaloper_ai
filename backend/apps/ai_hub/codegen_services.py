@@ -82,7 +82,16 @@ def create_codegen_session(
 
     task = None
     if task_id:
-        task = get_object_or_404(AgentTask, id=task_id, project=project)
+        try:
+            task = AgentTask.objects.filter(id=task_id, project=project).first()
+        except Exception:
+            pass
+        if not task:
+            task = AgentTask.objects.filter(project=project, title__icontains=task_id).first()
+
+    if not task and title:
+        clean_title = title.replace("CodeGen: ", "").strip()
+        task = AgentTask.objects.filter(project=project, title__icontains=clean_title).first()
 
     session = CodeGenerationSession.objects.create(
         owner=user,
@@ -105,8 +114,18 @@ def build_context_for_session(session: CodeGenerationSession) -> GenerationConte
     config = getattr(project, "configuration", None)
 
     task_title = session.task.title if session.task else session.title
-    task_instructions = session.task.instructions if session.task else session.user_instructions
-    task_expected = session.task.expected_output if session.task else ""
+    task_instructions = (
+        getattr(session.task, "instructions", "") or session.user_instructions
+        if session.task
+        else session.user_instructions
+    )
+    task_expected = ""
+    if session.task:
+        task_expected = (
+            getattr(session.task, "expected_output", "")
+            or (session.task.metadata.get("expected_output", "") if isinstance(getattr(session.task, "metadata", None), dict) else "")
+            or getattr(session.task, "output_summary", "")
+        )
 
     blueprint = {}
     if session.workflow and session.workflow.consolidated_result:
@@ -384,6 +403,22 @@ def apply_session_changes(session_id: str, user: Any) -> FileApplicationResult:
             session.status = CodeGenerationSession.Status.APPLIED
             session.applied_at = datetime.now(timezone.utc)
             session.save(update_fields=["status", "applied_at", "updated_at"])
+
+            # Link and mark AgentTask as completed
+            if session.task:
+                session.task.status = "completed"
+                session.task.save(update_fields=["status", "updated_at"])
+            else:
+                from apps.ai_hub.models import AgentTask
+                clean_title = session.title.replace("CodeGen: ", "").strip()
+                target_tasks = AgentTask.objects.filter(project=session.project)
+                for at in target_tasks:
+                    if clean_title and (clean_title in at.title or at.title in session.title):
+                        at.status = "completed"
+                        at.save(update_fields=["status", "updated_at"])
+                        session.task = at
+                        session.save(update_fields=["task"])
+                        break
 
             # Create audit record
             WorkspaceOperationAudit.objects.create(

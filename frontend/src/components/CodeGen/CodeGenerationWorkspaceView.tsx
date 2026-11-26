@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
   Check,
@@ -34,6 +35,15 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
   projectName = "Active Project",
   onFileApplied,
 }) => {
+  let searchParams: URLSearchParams | null = null;
+  try {
+    const [params] = useSearchParams();
+    searchParams = params;
+  } catch {
+    // Fallback for tests
+  }
+  const taskQueryParam = searchParams?.get("task");
+
   // Session & History
   const [sessions, setSessions] = useState<CodeGenerationSession[]>([]);
   const [activeSession, setActiveSession] = useState<CodeGenerationSession | null>(null);
@@ -45,6 +55,8 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>("");
   const [availableTasks, setAvailableTasks] = useState<PlanTaskItem[]>([]);
   const [selectedTaskId, setSelectedTaskId] = useState<string>("");
+  const [priorityFilter, setPriorityFilter] = useState<"all" | "high" | "medium" | "low">("all");
+  const [hideCompletedTasks, setHideCompletedTasks] = useState(false);
 
   // Input states
   const [sessionTitle, setSessionTitle] = useState("Code Generation Session");
@@ -85,7 +97,13 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
         const tasks = (completed[0].consolidated_result as any)?.ordered_development_tasks || [];
         setAvailableTasks(tasks);
         if (tasks.length > 0) {
-          setSelectedTaskId(tasks[0].task_id || tasks[0].task_title);
+          const matched = taskQueryParam
+            ? tasks.find((t: PlanTaskItem) => t.task_id === taskQueryParam || t.task_title === taskQueryParam)
+            : null;
+          const targetTask = matched || tasks[0];
+          setSelectedTaskId(targetTask.task_id || targetTask.task_title);
+          setSessionTitle(`CodeGen: ${targetTask.task_title}`);
+          setUserInstructions(targetTask.description || "");
         }
       }
     } catch (err: unknown) {
@@ -93,11 +111,47 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
     } finally {
       setLoading(false);
     }
-  }, [projectId]);
+  }, [projectId, taskQueryParam]);
 
   useEffect(() => {
     void loadInitialData();
   }, [loadInitialData]);
+
+  useEffect(() => {
+    if (taskQueryParam && availableTasks.length > 0) {
+      const matched = availableTasks.find(
+        (t) => t.task_id === taskQueryParam || t.task_title === taskQueryParam
+      );
+      if (matched) {
+        setSelectedTaskId(matched.task_id || matched.task_title);
+        setSessionTitle(`CodeGen: ${matched.task_title}`);
+        setUserInstructions(matched.description || "");
+      }
+    }
+  }, [taskQueryParam, availableTasks]);
+
+  const handleTaskSelect = (taskId: string) => {
+    setSelectedTaskId(taskId);
+    const task = availableTasks.find((t) => (t.task_id || t.task_title) === taskId);
+    if (task) {
+      setSessionTitle(`CodeGen: ${task.task_title}`);
+      setUserInstructions(task.description || "");
+    }
+  };
+
+  const handlePriorityFilterChange = (p: "all" | "high" | "medium" | "low") => {
+    setPriorityFilter(p);
+    const filtered = availableTasks.filter((t) => {
+      if (p === "all") return true;
+      return (t.priority || "").toLowerCase() === p;
+    });
+    if (filtered.length > 0) {
+      const currentExists = filtered.some((t) => (t.task_id || t.task_title) === selectedTaskId);
+      if (!currentExists) {
+        handleTaskSelect(filtered[0].task_id || filtered[0].task_title);
+      }
+    }
+  };
 
   // Handle workflow selection
   const handleWorkflowChange = (wfId: string) => {
@@ -107,11 +161,16 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
       const tasks = (wf.consolidated_result as any)?.ordered_development_tasks || [];
       setAvailableTasks(tasks);
       if (tasks.length > 0) {
-        setSelectedTaskId(tasks[0].task_id || tasks[0].task_title);
+        const firstTask = tasks[0];
+        setSelectedTaskId(firstTask.task_id || firstTask.task_title);
+        setSessionTitle(`CodeGen: ${firstTask.task_title}`);
+        setUserInstructions(firstTask.description || "");
       }
     } else {
       setAvailableTasks([]);
       setSelectedTaskId("");
+      setSessionTitle("Code Generation Session");
+      setUserInstructions("");
     }
   };
 
@@ -233,6 +292,27 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
 
   const isBusy = loading || isPlanning || isGenerating || isApplying;
 
+  const completedTaskTitles = new Set(
+    sessions
+      .filter((s) => s.status === "applied")
+      .map((s) => s.title.replace("CodeGen: ", "").toLowerCase().trim())
+  );
+
+  const filteredTasks = availableTasks.filter((t) => {
+    if (priorityFilter !== "all" && (t.priority || "").toLowerCase() !== priorityFilter) {
+      return false;
+    }
+    const isDone = Array.from(completedTaskTitles).some(
+      (title) => title.includes(t.task_title.toLowerCase().trim()) || (t.task_id && title.includes(t.task_id.toLowerCase()))
+    );
+    if (hideCompletedTasks && isDone) {
+      return false;
+    }
+    return true;
+  });
+
+  const chosenTask = availableTasks.find((t) => (t.task_id || t.task_title) === selectedTaskId);
+
   return (
     <div className="d-flex flex-column h-100 bg-dark text-light p-3 overflow-auto">
       {/* Header */}
@@ -289,7 +369,7 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
         </div>
         <div className="card-body p-3">
           <div className="row g-3">
-            <div className="col-md-4">
+            <div className="col-md-3">
               <label className="form-label small text-secondary">Source Orchestration Workflow</label>
               <select
                 className="form-select form-select-sm bg-dark text-light border-secondary-subtle"
@@ -306,20 +386,75 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
               </select>
             </div>
 
-            <div className="col-md-4">
-              <label className="form-label small text-secondary">Development Task</label>
+            <div className="col-md-5">
+              <div className="d-flex align-items-center justify-content-between mb-1">
+                <label className="form-label small text-secondary mb-0">Development Task</label>
+                <div className="d-flex align-items-center gap-2">
+                  <div className="btn-group btn-group-sm" role="group" aria-label="Priority filter">
+                    {(["all", "high", "medium", "low"] as const).map((p) => {
+                      const count = availableTasks.filter(
+                        (t) => p === "all" || (t.priority || "").toLowerCase() === p
+                      ).length;
+                      return (
+                        <button
+                          key={p}
+                          type="button"
+                          className={`btn btn-xs py-0 px-1.5 ${
+                            priorityFilter === p
+                              ? p === "high"
+                                ? "btn-danger"
+                                : p === "medium"
+                                ? "btn-warning text-dark"
+                                : p === "low"
+                                ? "btn-info text-dark"
+                                : "btn-primary"
+                              : "btn-outline-secondary"
+                          }`}
+                          style={{ fontSize: "11px" }}
+                          onClick={() => handlePriorityFilterChange(p)}
+                          title={`Filter tasks by ${p} priority`}
+                        >
+                          {p.toUpperCase()} ({count})
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="form-check form-check-inline mb-0 ms-1">
+                    <input
+                      type="checkbox"
+                      className="form-check-input"
+                      id="hideCompletedChk"
+                      checked={hideCompletedTasks}
+                      onChange={(e) => setHideCompletedTasks(e.target.checked)}
+                      style={{ cursor: "pointer" }}
+                    />
+                    <label
+                      className="form-check-label text-secondary small"
+                      htmlFor="hideCompletedChk"
+                      style={{ fontSize: "11px", cursor: "pointer" }}
+                    >
+                      Hide Done ({completedTaskTitles.size})
+                    </label>
+                  </div>
+                </div>
+              </div>
               <select
                 className="form-select form-select-sm bg-dark text-light border-secondary-subtle"
                 value={selectedTaskId}
-                onChange={(e) => setSelectedTaskId(e.target.value)}
-                disabled={isBusy || availableTasks.length === 0}
+                onChange={(e) => handleTaskSelect(e.target.value)}
+                disabled={isBusy || filteredTasks.length === 0}
               >
-                {availableTasks.length === 0 && <option value="">No tasks found in workflow</option>}
-                {availableTasks.map((t, idx) => (
-                  <option key={t.task_id || idx} value={t.task_id || t.task_title}>
-                    [{t.priority || "Task"}] {t.task_title}
-                  </option>
-                ))}
+                {filteredTasks.length === 0 && <option value="">No tasks match filter</option>}
+                {filteredTasks.map((t, idx) => {
+                  const isDone = Array.from(completedTaskTitles).some(
+                    (title) => title.includes(t.task_title.toLowerCase().trim()) || (t.task_id && title.includes(t.task_id.toLowerCase()))
+                  );
+                  return (
+                    <option key={t.task_id || idx} value={t.task_id || t.task_title}>
+                      [{isDone ? "✓ COMPLETED" : t.priority ? t.priority.toUpperCase() : "TASK"}] {t.task_title}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
@@ -403,7 +538,7 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
       {activeSession ? (
         <div className="row g-3 flex-grow-1">
           {/* Left Column: Planned Manifest & Controls */}
-          <div className="col-md-4 d-flex flex-column gap-3">
+          <div className="col-lg-4 col-md-5 d-flex flex-column gap-3">
             <div className="card bg-dark border-secondary-subtle flex-grow-1">
               <div className="card-header bg-dark border-secondary-subtle py-2 d-flex align-items-center justify-content-between">
                 <span className="small fw-semibold text-secondary text-uppercase d-flex align-items-center gap-1">
@@ -414,7 +549,7 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
                   {activeSession.files?.length || 0} Files
                 </span>
               </div>
-              <div className="card-body p-2 d-flex flex-column gap-2 overflow-auto" style={{ maxHeight: "350px" }}>
+              <div className="card-body p-2 d-flex flex-column gap-2 overflow-auto" style={{ minHeight: "220px", maxHeight: "380px" }}>
                 {(!activeSession.files || activeSession.files.length === 0) && (
                   <div className="text-center py-4 text-secondary small">
                     No files planned yet. Click "Plan Files" to analyze blueprint and generate manifest.
@@ -465,20 +600,20 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
                 <div className="d-flex gap-2">
                   <button
                     type="button"
-                    className="btn btn-primary btn-sm flex-grow-1 d-flex align-items-center justify-content-center gap-1"
+                    className="btn btn-primary btn-sm flex-grow-1 d-flex align-items-center justify-content-center gap-1.5 py-1.5 fw-semibold"
                     onClick={handlePlanFiles}
                     disabled={isBusy}
                   >
-                    <ListTodo className="w-3.5 h-3.5" />
+                    <ListTodo className="w-4 h-4" />
                     {isPlanning ? "Planning Manifest..." : "1. Plan Files"}
                   </button>
                   <button
                     type="button"
-                    className="btn btn-success btn-sm flex-grow-1 d-flex align-items-center justify-content-center gap-1"
+                    className="btn btn-success btn-sm flex-grow-1 d-flex align-items-center justify-content-center gap-1.5 py-1.5 fw-semibold"
                     onClick={handleGenerateCode}
                     disabled={isBusy || !activeSession.files || activeSession.files.length === 0}
                   >
-                    <Play className="w-3.5 h-3.5" />
+                    <Play className="w-4 h-4" />
                     {isGenerating ? "Generating..." : "2. Generate Code"}
                   </button>
                 </div>
@@ -492,47 +627,47 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
                   <Shield className="w-3.5 h-3.5 text-primary" />
                   User Review & Safety Gate
                 </span>
-                <span className={`badge ${activeSession.status === "approved" ? "bg-success" : "bg-warning"} small`}>
+                <span className={`badge ${activeSession.status === "approved" ? "bg-success" : "bg-warning text-dark"} small`}>
                   {activeSession.status}
                 </span>
               </div>
               <div className="card-body p-2 d-flex flex-column gap-2">
-                <div className="small text-secondary mb-1">
+                <div className="small text-secondary mb-1" style={{ fontSize: "0.75rem" }}>
                   Mandatory Security Rule: Generated code is staged in <code>.devforge/staging</code> and cannot be applied without explicit user approval.
                 </div>
                 <div className="d-flex gap-2">
                   <button
                     type="button"
-                    className="btn btn-outline-success btn-sm flex-grow-1 d-flex align-items-center justify-content-center gap-1"
+                    className="btn btn-outline-success btn-sm flex-grow-1 d-flex align-items-center justify-content-center gap-1 py-1.5 fw-semibold"
                     onClick={() => handleDecision("approved")}
                     disabled={
                       isBusy ||
                       (activeSession.status !== "ready_for_review" && activeSession.status !== "generated")
                     }
                   >
-                    <Check className="w-3.5 h-3.5" />
+                    <Check className="w-4 h-4" />
                     Approve
                   </button>
                   <button
                     type="button"
-                    className="btn btn-outline-danger btn-sm flex-grow-1 d-flex align-items-center justify-content-center gap-1"
+                    className="btn btn-outline-danger btn-sm flex-grow-1 d-flex align-items-center justify-content-center gap-1 py-1.5"
                     onClick={() => handleDecision("rejected")}
                     disabled={
                       isBusy ||
                       (activeSession.status !== "ready_for_review" && activeSession.status !== "generated")
                     }
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4" />
                     Reject
                   </button>
                 </div>
                 <button
                   type="button"
-                  className="btn btn-warning btn-sm w-100 d-flex align-items-center justify-content-center gap-1 fw-bold"
+                  className="btn btn-warning btn-sm w-100 d-flex align-items-center justify-content-center gap-1.5 py-2 fw-bold text-dark"
                   onClick={handleApplyChanges}
                   disabled={isBusy || activeSession.status !== "approved"}
                 >
-                  <Save className="w-3.5 h-3.5" />
+                  <Save className="w-4 h-4" />
                   {isApplying ? "Applying to Workspace..." : "Apply Changes to Workspace"}
                 </button>
               </div>
@@ -540,7 +675,7 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
           </div>
 
           {/* Right Column: Diff & Code Inspector */}
-          <div className="col-md-8 d-flex flex-column">
+          <div className="col-lg-8 col-md-7 d-flex flex-column">
             <div className="card bg-dark border-secondary-subtle flex-grow-1 d-flex flex-column">
               <div className="card-header bg-dark border-secondary-subtle py-2 d-flex align-items-center justify-content-between">
                 <div className="d-flex align-items-center gap-2">
@@ -629,20 +764,41 @@ export const CodeGenerationWorkspaceView: React.FC<CodeGenerationWorkspaceViewPr
           </div>
         </div>
       ) : (
-        <div className="card bg-dark border-secondary-subtle p-5 text-center text-secondary">
+        <div className="card bg-dark border-secondary-subtle p-4 text-center text-secondary">
           <Sparkles className="w-10 h-10 mx-auto mb-2 text-primary opacity-50" />
-          <h6>No Code Generation Session Active</h6>
-          <p className="small mb-3">
-            Select a completed workflow above or enter custom instructions to start autonomous file generation.
-          </p>
+          <h6 className="text-white">Ready for Code Generation</h6>
+          {chosenTask ? (
+            <div className="my-3 p-3 rounded bg-dark border border-secondary-subtle text-start mx-auto" style={{ maxWidth: "620px" }}>
+              <div className="d-flex align-items-center justify-content-between mb-2">
+                <span className="badge bg-secondary-subtle text-light df-mono">{chosenTask.task_id || "TASK"}</span>
+                <span
+                  className={`badge ${
+                    chosenTask.priority === "high"
+                      ? "bg-danger"
+                      : chosenTask.priority === "medium"
+                      ? "bg-warning text-dark"
+                      : "bg-info text-dark"
+                  }`}
+                >
+                  {(chosenTask.priority || "Task").toUpperCase()} PRIORITY
+                </span>
+              </div>
+              <div className="fw-semibold text-white mb-1">{chosenTask.task_title}</div>
+              <div className="small text-secondary">{chosenTask.description}</div>
+            </div>
+          ) : (
+            <p className="small mb-3">
+              Select a completed workflow above or enter custom instructions to start autonomous file generation.
+            </p>
+          )}
           <button
             type="button"
-            className="btn btn-primary btn-sm mx-auto d-flex align-items-center gap-1"
+            className="btn btn-primary btn-sm mx-auto d-flex align-items-center gap-1 mt-1"
             onClick={handleCreateSession}
             disabled={isBusy}
           >
             <FilePlus className="w-4 h-4" />
-            Initialize Session
+            {chosenTask ? `Start Code Generation for ${chosenTask.task_title.slice(0, 32)}...` : "Initialize Session"}
           </button>
         </div>
       )}

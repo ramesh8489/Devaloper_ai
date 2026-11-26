@@ -1,6 +1,6 @@
 # =====================================================================
-# DevForge AI - Docker Compose Specification
-# Local Full-Stack Deployment with PostgreSQL, Redis & Nginx
+# DevForge AI - Hardened Production Docker Compose Specification
+# Microservice Tiering: Nginx, Frontend, Backend, Execution, Browser, DB & Redis
 # =====================================================================
 
 services:
@@ -37,6 +37,48 @@ services:
       retries: 5
     restart: unless-stopped
 
+  execution-service:
+    build:
+      context: .
+      dockerfile: deploy/docker/execution.Dockerfile
+    container_name: devforge-execution
+    environment:
+      EXECUTION_SERVICE_PORT: 8001
+      EXECUTION_SERVICE_HOST: 0.0.0.0
+      EXECUTION_SERVICE_TOKEN: ${EXECUTION_SERVICE_TOKEN:-${DEVFORGE_ENCRYPTION_KEY:?DEVFORGE_ENCRYPTION_KEY must be configured}}
+      DEVFORGE_WORKSPACE_ROOT: /app/workspaces
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - devforge_workspaces:/app/workspaces
+    networks:
+      - devforge-execution-net
+      - devforge-preview-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8001/health"]
+      interval: 15s
+      timeout: 4s
+      retries: 3
+    restart: unless-stopped
+
+  browser-service:
+    build:
+      context: .
+      dockerfile: deploy/docker/browser.Dockerfile
+    container_name: devforge-browser
+    environment:
+      BROWSER_SERVICE_PORT: 8002
+      BROWSER_SERVICE_HOST: 0.0.0.0
+      BROWSER_SERVICE_TOKEN: ${BROWSER_SERVICE_TOKEN:-${DEVFORGE_ENCRYPTION_KEY:?DEVFORGE_ENCRYPTION_KEY must be configured}}
+      DEVFORGE_BROWSER_IGNORE_HTTPS_ERRORS: "False"
+    networks:
+      - devforge-browser-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
   backend:
     build:
       context: .
@@ -55,6 +97,12 @@ services:
       DB_PORT: 5432
       REDIS_URL: redis://redis:6379/0
       DEVFORGE_ENCRYPTION_KEY: ${DEVFORGE_ENCRYPTION_KEY:?DEVFORGE_ENCRYPTION_KEY must be configured}
+      EXECUTION_SERVICE_URL: http://execution-service:8001
+      EXECUTION_SERVICE_TOKEN: ${EXECUTION_SERVICE_TOKEN:-${DEVFORGE_ENCRYPTION_KEY:?DEVFORGE_ENCRYPTION_KEY must be configured}}
+      BROWSER_SERVICE_URL: http://browser-service:8002
+      BROWSER_SERVICE_TOKEN: ${BROWSER_SERVICE_TOKEN:-${DEVFORGE_ENCRYPTION_KEY:?DEVFORGE_ENCRYPTION_KEY must be configured}}
+      DEVFORGE_PREVIEW_NETWORK: devforge-preview-net
+      DEVFORGE_BROWSER_IGNORE_HTTPS_ERRORS: "False"
       DEVFORGE_WORKSPACE_ROOT: /app/workspaces
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
     volumes:
@@ -67,9 +115,15 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      execution-service:
+        condition: service_healthy
+      browser-service:
+        condition: service_healthy
     networks:
       - devforge-backend-net
       - devforge-frontend-net
+      - devforge-execution-net
+      - devforge-browser-net
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/api/health/"]
       interval: 15s
@@ -107,13 +161,21 @@ services:
         condition: service_healthy
     networks:
       - devforge-frontend-net
-      - devforge-backend-net
     restart: unless-stopped
 
 networks:
   devforge-backend-net:
     driver: bridge
+    internal: true
   devforge-frontend-net:
+    driver: bridge
+  devforge-execution-net:
+    driver: bridge
+    internal: true
+  devforge-browser-net:
+    driver: bridge
+    internal: true
+  devforge-preview-net:
     driver: bridge
 
 volumes:

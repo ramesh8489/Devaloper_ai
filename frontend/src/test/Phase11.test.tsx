@@ -102,7 +102,8 @@ describe("DevForge AI Frontend Phase 11: Production Observability & Health", () 
     render(<SystemObservabilityView />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("refresh-health-btn")).toBeInTheDocument();
+      expect(screen.getByTestId("overall-status-badge")).toBeInTheDocument();
+      expect(screen.getByTestId("refresh-health-btn")).not.toBeDisabled();
     });
 
     fireEvent.click(screen.getByTestId("refresh-health-btn"));

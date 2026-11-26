@@ -1,14 +1,23 @@
 import React, { useEffect, useState } from "react";
 import { Activity, Bot, Layers, Shield } from "lucide-react";
 import { MultiAgentOrchestratorView } from "../components/Orchestration/MultiAgentOrchestratorView";
+import { useWorkspaceRefs } from "../context/WorkspaceContext";
 import { aiApi } from "../services/apiClient";
 import type { Agent, AgentTask } from "../types/api";
 
 export const AgentsPage: React.FC = () => {
+  const { selectedProjectId } = useWorkspaceRefs();
   const [agents, setAgents] = useState<Agent[]>([]);
   const [tasks, setTasks] = useState<AgentTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeView, setActiveView] = useState<"orchestrator" | "agents">("orchestrator");
+  const [queueFilter, setQueueFilter] = useState<"active" | "completed" | "all">("active");
+
+  const filteredQueueTasks = tasks.filter((t) => {
+    if (queueFilter === "active") return t.status !== "completed";
+    if (queueFilter === "completed") return t.status === "completed";
+    return true;
+  });
 
   const loadData = () => {
     Promise.all([aiApi.listAgents(), aiApi.listAgentTasks()])
@@ -55,7 +64,7 @@ export const AgentsPage: React.FC = () => {
       </div>
 
       {activeView === "orchestrator" ? (
-        <MultiAgentOrchestratorView onTasksSaved={loadData} />
+        <MultiAgentOrchestratorView projectId={selectedProjectId} onTasksSaved={loadData} />
       ) : (
         <div className="row g-3">
           {agents.map((agent) => (
@@ -101,9 +110,38 @@ export const AgentsPage: React.FC = () => {
       )}
 
       <div className="df-card p-3">
-        <h3 className="h6 fw-semibold text-white mb-2">Orchestrator Task Queue</h3>
-        {tasks.length === 0 ? (
-          <p className="text-secondary small mb-0">No tasks assigned yet.</p>
+        <div className="d-flex align-items-center justify-content-between mb-2 pb-1 border-bottom border-secondary-subtle">
+          <h3 className="h6 fw-semibold text-white mb-0">Orchestrator Task Queue</h3>
+          <div className="btn-group btn-group-sm">
+            <button
+              type="button"
+              className={`btn ${queueFilter === "active" ? "btn-primary" : "btn-outline-secondary"}`}
+              onClick={() => setQueueFilter("active")}
+            >
+              Active Queue ({tasks.filter((t) => t.status !== "completed").length})
+            </button>
+            <button
+              type="button"
+              className={`btn ${queueFilter === "completed" ? "btn-success" : "btn-outline-secondary"}`}
+              onClick={() => setQueueFilter("completed")}
+            >
+              Completed ({tasks.filter((t) => t.status === "completed").length})
+            </button>
+            <button
+              type="button"
+              className={`btn ${queueFilter === "all" ? "btn-secondary" : "btn-outline-secondary"}`}
+              onClick={() => setQueueFilter("all")}
+            >
+              All ({tasks.length})
+            </button>
+          </div>
+        </div>
+        {filteredQueueTasks.length === 0 ? (
+          <p className="text-secondary small mb-0 py-2">
+            {queueFilter === "active"
+              ? "All active tasks completed! Great work."
+              : "No tasks in this view."}
+          </p>
         ) : (
           <div className="table-responsive">
             <table className="table table-dark table-sm align-middle mb-0 small">
@@ -116,13 +154,23 @@ export const AgentsPage: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {tasks.map((t) => (
+                {filteredQueueTasks.map((t) => (
                   <tr key={t.id}>
                     <td>{t.title}</td>
                     <td>{t.agent_name}</td>
                     <td>{t.project_name}</td>
                     <td>
-                      <span className="badge text-bg-secondary">{t.status}</span>
+                      <span
+                        className={`badge ${
+                          t.status === "completed"
+                            ? "bg-success"
+                            : t.status === "in_progress"
+                            ? "bg-primary"
+                            : "text-bg-secondary"
+                        }`}
+                      >
+                        {t.status === "completed" ? "completed ✓" : t.status}
+                      </span>
                     </td>
                   </tr>
                 ))}

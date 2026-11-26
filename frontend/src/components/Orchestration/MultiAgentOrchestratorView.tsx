@@ -8,9 +8,11 @@ import {
   Play,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   StopCircle,
 } from "lucide-react";
 import { orchestrationApi } from "../../services/apiClient";
+import { useWorkspaceRefs } from "../../context/WorkspaceContext";
 import type {
   OrchestrationWorkflow,
   PlanTaskItem,
@@ -40,6 +42,13 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
   defaultIdea = "",
   onTasksSaved,
 }) => {
+  let workspaceRefs: any = null;
+  try {
+    workspaceRefs = useWorkspaceRefs();
+  } catch {
+    // Unit tests fallback
+  }
+
   const [idea, setIdea] = useState(defaultIdea);
   const [workflow, setWorkflow] = useState<OrchestrationWorkflow | null>(null);
   const [isRunning, setIsRunning] = useState(false);
@@ -48,6 +57,13 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [savingTasks, setSavingTasks] = useState(false);
   const [tasksSaved, setTasksSaved] = useState(false);
+
+  const effectiveProjectId =
+    projectId ||
+    (workflow as any)?.project_id ||
+    workspaceRefs?.selectedProjectId ||
+    workspaceRefs?.projects?.[0]?.id ||
+    "";
   const [executionMode, setExecutionMode] = useState<"local_only" | "hybrid" | "cloud_only">("local_only");
   const [modelId, setModelId] = useState<string>("qwen2.5-coder:1.5b");
   const [cloudConsent, setCloudConsent] = useState<boolean>(false);
@@ -62,32 +78,49 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
 
   // Load existing workflow if available
   useEffect(() => {
-    if (projectId) {
+    orchestrationApi
+      .listWorkflows(projectId || undefined)
+      .then((list) => {
+        if (list && list.length > 0) {
+          const wf = list[0];
+          setWorkflow(wf);
+          if (wf.execution_mode) {
+            setExecutionMode(wf.execution_mode.toLowerCase() as any);
+          }
+          if (wf.model_id) {
+            setModelId(wf.model_id);
+          }
+          if (wf.cloud_consent !== undefined) {
+            setCloudConsent(wf.cloud_consent);
+          }
+          if (wf.status === "running") {
+            startListeningToWorkflow(wf.id);
+          }
+        }
+      })
+      .catch(() => {
+        // No prior workflow
+      });
+  }, [projectId]);
+
+  // Background status sync to preserve running state across page/tab navigation
+  useEffect(() => {
+    if (!workflow || workflow.status !== "running") return;
+    const timer = setInterval(() => {
       orchestrationApi
-        .listWorkflows(projectId)
-        .then((list) => {
-          if (list && list.length > 0) {
-            const wf = list[0];
-            setWorkflow(wf);
-            if (wf.execution_mode) {
-              setExecutionMode(wf.execution_mode.toLowerCase() as any);
-            }
-            if (wf.model_id) {
-              setModelId(wf.model_id);
-            }
-            if (wf.cloud_consent !== undefined) {
-              setCloudConsent(wf.cloud_consent);
-            }
-            if (wf.status === "running") {
-              startListeningToWorkflow(wf.id);
+        .getWorkflow(workflow.id)
+        .then((latest) => {
+          if (latest) {
+            setWorkflow((prev) => (prev ? { ...prev, ...latest } : latest));
+            if (latest.status !== "running") {
+              setIsRunning(false);
             }
           }
         })
-        .catch(() => {
-          // No prior workflow
-        });
-    }
-  }, [projectId]);
+        .catch(() => {});
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [workflow?.id, workflow?.status]);
 
   const startListeningToWorkflow = async (workflowId: string) => {
     setIsRunning(true);
@@ -205,11 +238,12 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
   };
 
   const handleSaveTasks = async () => {
-    if (!workflow || !projectId || savingTasks || tasksSaved) return; // Prevent duplicate task saving
+    const targetProjId = effectiveProjectId;
+    if (!workflow || !targetProjId || savingTasks || tasksSaved) return; // Prevent duplicate task saving
     setSavingTasks(true);
     setErrorMessage(null);
     try {
-      const tasks = await orchestrationApi.saveTasks(workflow.id, projectId);
+      const tasks = await orchestrationApi.saveTasks(workflow.id, targetProjId);
       setSuccessNotice(`Successfully persisted ${tasks.length} development tasks to this project!`);
       setTasksSaved(true);
       if (onTasksSaved) {
@@ -489,7 +523,7 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
               <CheckCircle2 size={18} className="text-success" />
               <span className="fw-bold text-white small">Consolidated Engineering Blueprint & Ordered Tasks</span>
             </div>
-            {projectId && (
+            <div className="d-flex align-items-center gap-2">
               <button
                 type="button"
                 className={`btn btn-sm ${tasksSaved ? "btn-secondary" : "btn-success"} d-flex align-items-center gap-1`}
@@ -499,7 +533,17 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
               >
                 <ListTodo size={14} /> {savingTasks ? "Persisting..." : tasksSaved ? "Tasks Saved (Idempotent)" : "Save as Project Tasks"}
               </button>
-            )}
+              <button
+                type="button"
+                className="btn btn-sm btn-primary d-flex align-items-center gap-1"
+                onClick={() => {
+                  window.location.href = effectiveProjectId ? `/workspace/${effectiveProjectId}?tab=codegen` : `/workspace?tab=codegen`;
+                }}
+                data-testid="generate-code-nav-btn"
+              >
+                <Sparkles size={14} className="text-warning" /> Generate Code in Workspace
+              </button>
+            </div>
           </div>
 
           {consolidated?.executive_summary && (
@@ -518,21 +562,56 @@ export const MultiAgentOrchestratorView: React.FC<Props> = ({
             </div>
           )}
 
-          <div className="text-secondary small fw-semibold mb-2">
-            Ordered Development Tasks ({developmentTasks.length} tasks ready):
+          <div className="d-flex align-items-center justify-content-between text-secondary small fw-semibold mb-2">
+            <span>Ordered Development Tasks ({developmentTasks.length} tasks ready):</span>
+            <span className="text-info" style={{ fontSize: "0.8rem" }}>
+              💡 Click "Generate Code" on any task to start coding
+            </span>
           </div>
 
-          <div className="d-flex flex-column gap-2" style={{ maxHeight: 320, overflowY: "auto" }}>
+          <div className="d-flex flex-column gap-2" style={{ maxHeight: 340, overflowY: "auto" }}>
             {developmentTasks.map((task) => (
-              <div key={task.task_id} className="p-2 rounded bg-black border border-secondary-subtle small">
+              <div
+                key={task.task_id}
+                className="p-2.5 rounded bg-black border border-secondary-subtle small transition-all"
+                style={{ cursor: "pointer" }}
+                onClick={() => {
+                  window.location.href = effectiveProjectId
+                    ? `/workspace/${effectiveProjectId}?tab=codegen&task=${task.task_id}`
+                    : `/workspace?tab=codegen&task=${task.task_id}`;
+                }}
+              >
                 <div className="d-flex align-items-center justify-content-between mb-1">
                   <div className="fw-bold text-white d-flex align-items-center gap-2">
                     <span className="badge text-bg-primary df-mono">{task.task_id}</span>
                     <span>{task.task_title}</span>
                   </div>
-                  <div className="d-flex gap-1">
-                    <span className="badge text-bg-warning text-uppercase">{task.priority}</span>
+                  <div className="d-flex align-items-center gap-1.5">
+                    <span
+                      className={`badge text-uppercase ${
+                        (task.priority || "").toLowerCase() === "high"
+                          ? "bg-danger text-white"
+                          : (task.priority || "").toLowerCase() === "medium"
+                          ? "bg-warning text-dark"
+                          : "bg-info text-dark"
+                      }`}
+                    >
+                      {task.priority}
+                    </span>
                     <span className="badge text-bg-secondary text-uppercase">{task.complexity}</span>
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-primary py-0 px-2 ms-1 d-flex align-items-center gap-1"
+                      style={{ fontSize: "11px", height: "22px" }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        window.location.href = effectiveProjectId
+                          ? `/workspace/${effectiveProjectId}?tab=codegen&task=${task.task_id}`
+                          : `/workspace?tab=codegen&task=${task.task_id}`;
+                      }}
+                    >
+                      <Sparkles size={11} className="text-warning" /> Generate Code
+                    </button>
                   </div>
                 </div>
                 <div className="text-secondary mb-1">{task.description}</div>
